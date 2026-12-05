@@ -59,7 +59,10 @@ let addRequests = null;
     await wait('window.cur_frm?.doc?.doctype === "Promo Price" && !!cur_frm._promo_entry');
     // Use the changed source directly as well, so cached form scripts cannot hide failures.
     const source = fs.readFileSync(path.join(__dirname, '../retail/public/js/forms/promo_price.js'), 'utf8');
-    await evaluate(source+";true");
+    await evaluate(`frappe._retail_promo_entry_registered = false;
+        frappe.ui.form.handlers['Promo Price'] = {};
+        frappe.ui.form.handlers['Promo Price Item'] = {};` + source + ";true");
+    await evaluate("cur_frm.script_manager.trigger('refresh').then(()=>true)");
     const result = await evaluate(`(async()=>{
         const frm=cur_frm;
         const barcodes=await frappe.db.get_list('Item',{fields:['name','custom_barcode'],filters:{custom_barcode:['!=','']},limit:1});
@@ -132,9 +135,43 @@ let addRequests = null;
         await frm.script_manager.trigger('refresh');
         if(!frm.doc.products.includes(row))throw Error('Refresh lost row');
         if(row.discount_percent!==10)throw Error('Discount lost');
+        const grid=frm.fields_dict.products.grid;
+        let active=grid.grid_rows_by_docname[row.name];
+        active.activate();
+        async function checkInline(percent, amount) {
+            active=grid.grid_rows_by_docname[row.name];
+            active.activate();
+            for(const [field,expected] of Object.entries({
+                promo_price:flt(row.current_price*(1-percent/100),2),
+                promo_price_including_tax:flt(row.current_price_including_tax*(1-percent/100),2)
+            })) {
+                const control=active.on_grid_fields_dict[field];
+                if(!control?.$input?.length)throw Error('Missing inline control: '+field);
+                if(flt(control.get_value())!==expected)throw Error('Inline preview '+field+': '+control.get_value()+' expected '+expected);
+                if(!control.$input.prop('disabled'))throw Error('Discount preview is editable');
+            }
+            if(flt(row.promo_price)||flt(row.promo_price_including_tax))throw Error('Inline preview changed stored fixed prices');
+            if(flt(row.discount_amount)!==amount)throw Error('Discount amount changed');
+        }
+        await checkInline(10,flt(row.current_price_including_tax*.1,2));
+        await frappe.model.set_value(row.doctype,row.name,'discount_percent',25);
+        await checkInline(25,flt(row.current_price_including_tax*.25,2));
+        await frappe.model.set_value(row.doctype,row.name,'discount_percent',0);
+        await frappe.model.set_value(row.doctype,row.name,'discount_amount',flt(row.current_price_including_tax*.2,2));
+        await checkInline(row.discount_percent,row.discount_amount);
+        await frappe.model.set_value(row.doctype,row.name,'discount_amount',0);
+        await frappe.model.set_value(row.doctype,row.name,'discount_percent',100);
+        await checkInline(100,row.current_price_including_tax);
+        await frappe.model.set_value(row.doctype,row.name,'discount_percent',0);
+        await frappe.model.set_value(row.doctype,row.name,'promo_price_including_tax',12);
+        active=grid.grid_rows_by_docname[row.name];active.activate();
+        if(flt(active.on_grid_fields_dict.promo_price_including_tax.get_value())!==12)throw Error('Fixed price preview regressed');
+        if(active.on_grid_fields_dict.promo_price_including_tax.$input.prop('disabled'))throw Error('Fixed price is locked');
+        await frappe.model.set_value(row.doctype,row.name,'promo_price_including_tax',0);
+        await frappe.model.set_value(row.doctype,row.name,'discount_percent',10);
         if(calls!==1)throw Error('Add made extra lookups');
         frappe.call=original;
-        return {lookupMs,addMs,calls,rowsAdded:1,dirty:frm.is_dirty(),refreshPreserved:true,compactRows:1,noHorizontalScroll:true,shortcutVerified:true,summaryStripVerified:true,discountPreviewVerified:true,columns:Object.keys(e.controls),errors:[]};
+        return {lookupMs,addMs,calls,rowsAdded:1,dirty:frm.is_dirty(),refreshPreserved:true,compactRows:1,noHorizontalScroll:true,shortcutVerified:true,summaryStripVerified:true,discountPreviewVerified:true,inlineDiscountPreviewVerified:true,columns:Object.keys(e.controls),errors:[]};
     })()`);
     result.cache=await evaluate(`(async()=>{
         const frm=cur_frm,e=frm._promo_entry,item=frm.doc.products.find(row=>row.item).item;
