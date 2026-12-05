@@ -993,6 +993,8 @@ def _operator_master_rows(branch=None, modified_after=None):
 		"pos_operator_privilege",
 		"pos_quick_pin_hash",
 		"pos_quick_pin_salt",
+		"pos_nfc",
+		"pos_msr",
 	):
 		if frappe.get_meta("Employee").has_field(fieldname):
 			fields.append(fieldname)
@@ -1009,6 +1011,8 @@ def _operator_master_rows(branch=None, modified_after=None):
 		row.login_id = row.get("pos_login_id") or row.get("employee_number") or row.get("employee") or row.get("name")
 		row.quick_pin_hash = row.get("pos_quick_pin_hash")
 		row.quick_pin_salt = row.get("pos_quick_pin_salt")
+		row.nfc = row.pop("pos_nfc", None) or ""
+		row.msr = row.pop("pos_msr", None) or ""
 		row.pop("pos_quick_pin_hash", None)
 		row.pop("pos_quick_pin_salt", None)
 		row.disabled = int(row.status != "Active" or not cint(row.get("pos_login_enabled")))
