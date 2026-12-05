@@ -5,10 +5,38 @@ from unittest.mock import patch
 
 import frappe
 
-from retail.pos_completed_sale import audit_validation
+from retail.pos_completed_sale import audit_validation, payload_for
 
 
 class TestCompletedValidation(unittest.TestCase):
+	def test_closing_tax_rows_accept_invoice_without_flags(self):
+		from retail.pos_realtime import closing_tax_rows
+		invoice = frappe._dict(doctype="POS Invoice", pos_sync_source="Offline POS",
+			custom_pos_completed_payload=json.dumps({"taxes": [
+				{"account_head": "VAT", "rate": 5, "tax_amount": 4.52}]}))
+		tax = frappe._dict(charge_type="Actual", rate=0, account_head="VAT", tax_amount=4.52)
+		invoice.taxes = [tax]
+		for flags in (None, frappe._dict()):
+			invoice.flags = flags
+			self.assertEqual(closing_tax_rows(invoice, tax), [(5, 4.52)])
+		del invoice["flags"]
+		self.assertEqual(closing_tax_rows(invoice, tax), [(5, 4.52)])
+
+	def test_runtime_payment_correction_payload_keeps_precedence(self):
+		doc = frappe.get_doc({"doctype": "POS Invoice", "pos_sync_source": "Offline POS",
+			"custom_pos_completed_payload": '{"grand_total": 95}'})
+		self.assertEqual(payload_for(doc), {"grand_total": 95})
+		for correction in ({"grand_total": 100}, {}):
+			doc.flags.payment_correction_payload = correction
+			self.assertEqual(payload_for(doc), correction)
+
+	@patch("frappe.db.get_value", return_value='{"grand_total": 90}')
+	def test_saved_correction_without_flags_keeps_precedence(self, get_value):
+		doc = frappe._dict(doctype="POS Invoice", pos_sync_source="Offline POS",
+			custom_pos_modified=1, external_pos_reference="closing-regression",
+			custom_pos_completed_payload='{"grand_total": 95}')
+		self.assertEqual(payload_for(doc), {"grand_total": 90})
+
 	def setUp(self):
 		frappe.local.message_log = []
 

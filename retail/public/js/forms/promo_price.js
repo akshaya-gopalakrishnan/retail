@@ -1,5 +1,6 @@
 (function () {
-	if (!window.frappe?.ui?.form) return;
+	if (!window.frappe?.ui?.form || frappe._retail_promo_entry_registered) return;
+	frappe._retail_promo_entry_registered = true;
 
 	const BARCODE_FIELD = "scan_barcode";
 	const PROMO_FIELDS = ["promo_price", "promo_price_including_tax", "discount_percent", "discount_amount"];
@@ -10,12 +11,15 @@
 			applyScope(frm, true);
 		},
 		refresh(frm) {
+			frm._promo_lookup_cache = new Map();
+			prepareSaveFeedback(frm);
 			setupNotes(frm);
 			applyScope(frm);
 			preparePromoPriceFormatters(frm);
 			refreshPromoMethodLocks(frm);
 			addScanItemButton(frm);
 			prepareBarcodeInput(frm);
+			prepareItemEntry(frm);
 		},
 		onload_post_render(frm) {
 			(frm.doc.products || []).forEach((row) => {
@@ -25,18 +29,15 @@
 				if (flt(row.discount_percent) || flt(row.discount_amount)) {
 					synchronizeDiscount(frm, row.doctype, row.name, row.discount_input || "Percent");
 				}
-				loadPurchasePrices(frm, row);
 			});
 			preparePromoPriceFormatters(frm);
 			refreshPromoMethodLocks(frm);
 			prepareBarcodeInput(frm);
+			prepareItemEntry(frm);
 		},
 		notes(frm) { requestAnimationFrame(() => resizeNotes(frm)); },
 		scan_barcode(frm) {
-			const barcode = (frm.doc?.[BARCODE_FIELD] || "").trim();
-			if (!barcode) return;
-			frm.set_value(BARCODE_FIELD, "");
-			addScannedItem(frm, barcode);
+			consumeBarcode(frm);
 		},
 	});
 
@@ -89,6 +90,46 @@
 		},
 	});
 
+	function prepareSaveFeedback(frm) {
+		if (frm._promo_save_feedback_ready) return;
+		frm._promo_save_feedback_ready = true;
+		if (!document.getElementById("promo-save-feedback-style")) {
+			$('<style id="promo-save-feedback-style">' + `
+			body.retail-promo-saving #freeze{background:transparent!important;opacity:1!important}
+			body.retail-promo-saving #freeze .freeze-message-container{background:transparent!important}
+			body.retail-promo-saving #freeze .freeze-message{visibility:hidden}
+			.promo-save-status{position:fixed;right:24px;bottom:24px;z-index:1060;display:flex;align-items:center;gap:8px;padding:10px 16px;background:var(--fg-color,#fff);color:var(--text-color);border:1px solid var(--border-color);border-radius:8px;box-shadow:var(--shadow-sm);font-size:13px}
+			` + '</style>').appendTo(document.head);
+		}
+		const nativeSave = frm.save;
+		frm.save = function (...args) {
+			if (frm._promo_save_promise) return frm._promo_save_promise;
+			const status = $('<div class="promo-save-status" role="status" aria-live="polite"><i class="fa fa-spinner fa-spin" aria-hidden="true"></i><span></span></div>');
+			status.find('span').text(__("Saving…"));
+			status.appendTo(document.body);
+			document.body.classList.add("retail-promo-saving");
+			$(frm.wrapper).attr("aria-busy", "true");
+			const cleanup = () => {
+				status.remove();
+				document.body.classList.remove("retail-promo-saving");
+				$(frm.wrapper).removeAttr("aria-busy");
+				frm._promo_save_promise = null;
+			};
+			try {
+				const onError = args[3];
+				args[3] = function (...errors) {
+					cleanup();
+					return onError?.apply(this, errors);
+				};
+				frm._promo_save_promise = Promise.resolve(nativeSave.apply(this, args)).finally(cleanup);
+				return frm._promo_save_promise;
+			} catch (error) {
+				cleanup();
+				throw error;
+			}
+		};
+	}
+
 	function resizeNotes(frm) {
 		const input = frm.fields_dict.notes?.$input?.[0];
 		if (!input || !input.getClientRects().length) return;
@@ -99,7 +140,7 @@
 	}
 
 	function setupNotes(frm) {
-		const input = frm.fields_dict.notes.$input;
+		const input = frm.fields_dict.notes?.$input;
 		if (!input?.length) return;
 		input.attr("rows", 1).css({ "min-height": "32px", "overflow-y": "hidden", resize: "none" });
 		input.off("input.promo-notes").on("input.promo-notes", () => resizeNotes(frm));
@@ -120,6 +161,11 @@
 		const scope = frm.doc.promotion_scope || ((frm.doc.products || []).some(row => row.item_group) ? "CATEGORY" : "ITEM");
 		const target = { ITEM: "item", CATEGORY: "item_group", BRAND: "brand" }[scope];
 		const grid = frm.fields_dict.products?.grid;
+		// Native Save refreshes the rows already. Rebuild columns only when the scope changes.
+		const layoutKey = `${frm.doc.name}|${scope}`;
+		const sameLayout = grid?._promo_scope_layout === layoutKey;
+		if (!clear && scope === "ITEM" && grid?._promo_scope_layout === layoutKey
+			&& grid._promo_scope_docfields === grid.docfields) return;
 		if (grid) grid.retail_promotion_target = target;
 		for (const field of ["item", "item_group", "brand"]) {
 			grid?.update_docfield_property(field, "hidden", field !== target ? 1 : 0);
@@ -139,8 +185,12 @@
 		}
 		grid?.update_docfield_property("discount_amount", "read_only", scope !== "ITEM" ? 1 : 0);
 		prepareScopeLayout(frm, scope);
-		grid?.reset_grid();
-		frm.refresh_field("products");
+		if (frm._promo_entry) frm._promo_entry.wrapper.toggle(scope === "ITEM");
+		if (clear || !sameLayout) grid?.reset_grid();
+		if (grid) {
+			grid._promo_scope_layout = layoutKey;
+			grid._promo_scope_docfields = grid.docfields;
+		}
 	}
 
 	// Presentation only: all promotion values still use the existing child rows.
@@ -260,28 +310,29 @@
 
 	// Discount prices are previews, not fixed-rate inputs. Keep the saved price
 	// fields untouched so validation and promotion consumers retain the discount rule.
+	function promoDisplayPrice(row, field, value = row?.[field]) {
+		const current = field === "promo_price" ? "current_price" : "current_price_including_tax";
+		return flt(row?.discount_percent)
+			? flt(flt(row[current]) * (1 - flt(row.discount_percent) / 100), 2) : value;
+	}
+
 	function preparePromoPriceFormatters(frm) {
 		const grid = frm.fields_dict.products?.grid;
 		if (!grid) return;
-		for (const [fieldname, currentField] of [
-			["promo_price", "current_price"],
-			["promo_price_including_tax", "current_price_including_tax"],
-		]) {
-			const formatter = (value, df, options, doc) => {
-				const price = flt(doc?.discount_percent)
-					? flt(flt(doc[currentField]) * (1 - flt(doc.discount_percent) / 100), 2)
-					: value;
-				return frappe.form.formatters.Currency(price, df, options, doc);
-			};
+		grid._promo_price_formatters ||= {};
+		let changed = false;
+		for (const fieldname of ["promo_price", "promo_price_including_tax"]) {
+			const formatter = grid._promo_price_formatters[fieldname] ||= (value, df, options, doc) =>
+				frappe.form.formatters.Currency(promoDisplayPrice(doc, fieldname, value), df, options, doc);
 			const df = frappe.meta.get_docfield("Promo Price Item", fieldname, frm.doc.name);
-			if (df) df.formatter = formatter;
+			if (df) { changed ||= df.formatter !== formatter; df.formatter = formatter; }
 			if (grid.fields_map?.[fieldname]) grid.fields_map[fieldname].formatter = formatter;
 			for (const row of grid.grid_rows || []) {
-				const rowDf = row.docfields?.find((field) => field.fieldname === fieldname);
-				if (rowDf) rowDf.formatter = formatter;
+				const rowDf = row.docfields?.find(field => field.fieldname === fieldname);
+				if (rowDf) { changed ||= rowDf.formatter !== formatter; rowDf.formatter = formatter; }
 			}
 		}
-		frm.refresh_field("products");
+		if (changed) grid.debounced_refresh();
 	}
 
 	function refreshPromoMethodLocks(frm) {
@@ -367,24 +418,32 @@
 		frm.add_custom_button(__("Scan Barcode (Camera)"), () => scanItem(frm), null, "scan-item");
 	}
 
+	function consumeBarcode(frm) {
+		const field = frm.fields_dict?.[BARCODE_FIELD];
+		const barcode = String(field?.$input?.val() || "").trim();
+		if (!barcode) return;
+		// Consume the physical input once, before asynchronous field-change handlers run.
+		field.set_input("");
+		field.last_value = "";
+		frm.doc[BARCODE_FIELD] = "";
+		return addScannedItem(frm, barcode);
+	}
+
 	function prepareBarcodeInput(frm) {
-		const scanField = frm.fields_dict?.[BARCODE_FIELD];
-		if (!scanField?.$input || scanField._promo_price_barcode_ready) {
-			return;
-		}
-
-		scanField._promo_price_barcode_ready = true;
-		scanField.$input.on("keydown.barcode", (event) => {
-			if (event.key !== "Enter") {
-				return;
-			}
+		const field = frm.fields_dict?.[BARCODE_FIELD];
+		if (!field?.$input) return;
+		if (frappe._promo_scan_keys) window.removeEventListener("keydown", frappe._promo_scan_keys, true);
+		const handler = event => {
+			if (window.cur_frm !== frm || event.target !== field.$input[0] || event.altKey || event.metaKey) return;
+			// Some keyboard-wedge scanners send LF as Ctrl+J (Chrome Downloads), or CR as Ctrl+M.
+			const controlSuffix = event.ctrlKey && ["j", "m"].includes(event.key.toLowerCase());
+			if (!controlSuffix && !["Enter", "Tab"].includes(event.key)) return;
 			event.preventDefault();
-			const barcode = (scanField.get_input_value?.() || scanField.$input.val() || "").trim();
-			if (!barcode) return;
-
-			frm.set_value(BARCODE_FIELD, "");
-			addScannedItem(frm, barcode);
-		});
+			event.stopImmediatePropagation();
+			if (!event.repeat) consumeBarcode(frm);
+		};
+		frappe._promo_scan_keys = handler;
+		window.addEventListener("keydown", handler, true);
 	}
 
 	function scanItem(frm) {
@@ -414,68 +473,250 @@
 			__("Add"),
 		);
 	}
-function addScannedItem(frm, barcode) {
-	barcode = (barcode || "").trim();
-	if (!barcode || (frm.doc.promotion_scope && frm.doc.promotion_scope !== "ITEM")) return;
-
-	frappe
-		.call({
-			method: "retail.promotions.promo_price.get_item_for_promo_price",
-			args: { barcode, price_list: frm.doc.price_list || DEFAULT_PRICE_LIST },
-			freeze: true,
-			freeze_message: __("Loading item prices..."),
-		})
-			.then(async (response) => {
-			const item = response.message;
-			if (!item) return;
-
-			const existingRow = (frm.doc.products || []).find((row) => {
-				if (!row) return false;
-				return (
-					row.item === item.item &&
-					row.uom === item.uom &&
-					row.price_list === item.price_list &&
-					row.barcode === item.barcode
-				);
-			});
-			const emptyRow = (frm.doc.products || []).find((row) => row && !row.item && !row.item_group);
-
-				if (existingRow) {
-					const nextQty = flt(existingRow.qty || 0) + flt(item.qty || 1);
-					existingRow._promo_unit_current_price = flt(item.current_price);
-					existingRow._promo_unit_current_price_including_tax = flt(item.current_price_including_tax);
-					const nextPromo = flt(existingRow.promo_price || 0) + flt(item.promo_price || 0);
-					const nextPromoIncl =
-						flt(existingRow.promo_price_including_tax || 0) + flt(item.promo_price_including_tax || 0);
-
-					existingRow.purchase_price = item.purchase_price;
-					existingRow.purchase_price_including_tax = item.purchase_price_including_tax;
-					existingRow.qty = nextQty;
-					recalculateCurrentPrices(frm, existingRow.doctype, existingRow.name);
-					existingRow.promo_price = nextPromo;
-					existingRow.promo_price_including_tax = nextPromoIncl;
-				} else {
-					const row = emptyRow || frappe.model.add_child(frm.doc, "Promo Price Item", "products");
-					row._promo_populating = true;
-					row._promo_unit_current_price = flt(item.current_price);
-					row._promo_unit_current_price_including_tax = flt(item.current_price_including_tax);
-					const updates = Object.entries(item).map(([fieldname, value]) => {
-						if (frappe.meta.get_docfield(row.doctype, fieldname)) {
-							return frappe.model.set_value(row.doctype, row.name, fieldname, value);
-						}
-						return null;
-					});
-					await Promise.all(updates);
-					row._promo_populating = false;
-				}
-
-				frm.refresh_field("products");
-				frappe.show_alert({ message: __("Item {0} added", [item.item]), indicator: "green" });
-			})
-		.catch(() => {
-			frappe.show_alert({ message: __("Could not load barcode {0}", [barcode]), indicator: "red" });
+	// A short-lived, form-local cache shares in-flight lookups and never caches failures.
+	function lookupPromoItem(frm, args) {
+		const cache = frm._promo_lookup_cache ||= new Map();
+		const context = [frm.doc.company || "", args.price_list || DEFAULT_PRICE_LIST];
+		const keyFor = values => JSON.stringify([...context, values.barcode || "", values.item_code || "", values.uom || ""]);
+		const key = keyFor(args);
+		const cached = cache.get(key);
+		if (cached && (cached.pending || Date.now() - cached.time < 15000)) {
+			return cached.promise.then(message => ({message: {...message}}));
+		}
+		const record = {pending: true};
+		cache.set(key, record);
+		record.promise = Promise.resolve(frappe.call({
+			method: "retail.promotions.promo_price.get_item_for_promo_price", args,
+		})).then(({message}) => {
+			if (!message?.item) throw new Error("Missing promotion item");
+			if (message.item_name) frappe.utils.add_link_title("Item", message.item, message.item_name);
+			record.pending = false;
+			record.time = Date.now();
+			// A scan also supplies the exact item/UOM lookup used by the panel.
+			cache.set(keyFor({item_code: message.item, uom: message.uom}), record);
+			if (message.uom === message.stock_uom) cache.set(keyFor({item_code: message.item}), record);
+			while (cache.size > 150) cache.delete(cache.keys().next().value);
+			return {...message};
+		}).catch(error => {
+			if (cache.get(key) === record) cache.delete(key);
+			throw error;
 		});
-}
+		return record.promise.then(message => ({message: {...message}}));
+	}
+
+	// Serialize actual scan deliveries; duplicate Enter/change events consume an empty input.
+	function addScannedItem(frm, barcode) {
+		barcode = String(barcode || "").trim();
+		if (!barcode || frm._promo_save_promise || (frm.doc.promotion_scope && frm.doc.promotion_scope !== "ITEM")) return;
+		prepareItemEntry(frm);
+		const entry = frm._promo_entry;
+		const version = entry.version;
+		entry.scansPending = (entry.scansPending || 0) + 1;
+		entry.loading = true;
+		entry.button.prop("disabled", true);
+		entry.pending = (entry.pending || Promise.resolve()).then(async () => {
+			if (version !== entry.version) return;
+			const {message: item} = await lookupPromoItem(frm, {barcode, price_list: frm.doc.price_list || DEFAULT_PRICE_LIST});
+			if (version !== entry.version) return;
+			const same = entry.data.item === item.item && entry.data.uom === item.uom && entry.data.price_list === item.price_list;
+			if (same) entry.data.qty = flt(entry.data.qty) + (flt(item.qty) || 1);
+			else entry.data = {...item};
+			entry.unit = flt(item.current_price);
+			entry.unitIncl = flt(item.current_price_including_tax);
+			updateEntryPrices(entry);
+			renderEntry(entry);
+		}).catch(() => {
+			if (version === entry.version) {
+				entry.data = {};
+				renderEntry(entry);
+				frappe.show_alert({message: __("Could not load barcode {0}", [barcode]), indicator: "red"});
+			}
+		}).finally(() => {
+			entry.scansPending--;
+			if (version === entry.version && !entry.scansPending) {
+				entry.loading = false;
+				entry.button.prop("disabled", false);
+			}
+		});
+		return entry.pending;
+	}
+
+	function prepareItemEntry(frm) {
+		if (!frm._promo_entry) {
+			const wrapper = $('<div class="promo-item-entry"></div>').insertBefore(frm.fields_dict.products.$wrapper);
+			$('<div class="promo-entry-heading"></div>').text(__("Items & Promo Prices")).appendTo(wrapper);
+			if (!document.getElementById("promo-entry-layout-style")) {
+				$('<style id="promo-entry-layout-style">' + `
+				.promo-item-entry{width:100%;margin-bottom:16px;border:2px solid #aebbc9;border-radius:9px;background:#fff;color:#163653;container-type:inline-size;overflow:visible}
+				.promo-item-entry .promo-entry-heading{padding:9px 12px;background:#f4f6f9;border-radius:9px 9px 0 0;font-size:13px;font-weight:500}
+				.promo-item-entry .promo-entry-row{display:grid;grid-template-columns:minmax(150px,2.1fr) minmax(52px,.55fr) minmax(60px,.65fr) minmax(114px,1.2fr) minmax(62px,.8fr) minmax(100px,1fr) minmax(114px,1.2fr) minmax(110px,1.2fr) 36px;gap:10px;padding:12px 12px 8px;align-items:start}
+				.promo-item-entry .promo-entry-cell{min-width:0}
+				.promo-item-entry .frappe-control,.promo-item-entry .form-group{margin-bottom:0!important}
+				.promo-item-entry .control-label{font-size:13px;font-weight:500;white-space:nowrap;margin-bottom:5px;color:#244461}
+				.promo-item-entry .form-control,.promo-item-entry .control-value{min-height:32px;height:32px;font-size:12px;padding:5px 9px;border-radius:4px}
+				.promo-item-entry .control-value{background:#f2f5f8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+				.promo-item-entry .promo-entry-highlight .form-control{background:#effbf4!important;border:1px solid #95c9ae!important}
+				.promo-item-entry .promo-entry-barcode{font-size:14px;font-weight:500;color:#244461;min-height:22px;padding:4px 8px 0;overflow-wrap:anywhere}
+				.promo-item-entry .promo-entry-actions{padding-top:23px;text-align:center;min-width:0;position:relative}
+				.promo-item-entry .promo-entry-actions .btn{width:100%;height:32px;background:#253f37!important;color:white!important;border:1px solid #253f37;border-radius:4px;box-shadow:none!important;font-size:24px;line-height:28px;padding:0;font-weight:500}
+				.promo-item-entry .promo-entry-actions small{position:absolute;right:0;top:100%;white-space:nowrap;font-size:11px;color:#78899a;margin-top:5px}
+				.promo-item-entry .promo-entry-info{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin:0 12px 12px;padding:8px 12px;background:#f4f6f9;border-radius:4px}
+				.promo-item-entry .promo-entry-info-label{font-size:13px;color:#74879b;margin-bottom:2px}
+				.promo-item-entry .promo-entry-info-value{font-size:14px;color:#173653;white-space:nowrap}
+				@container(max-width:850px){.promo-item-entry .promo-entry-row{grid-template-columns:repeat(4,minmax(0,1fr))}.promo-item-entry .promo-entry-cell:first-child{grid-column:span 2}.promo-item-entry .promo-entry-info{grid-template-columns:repeat(3,minmax(0,1fr))}}
+				` + '</style>').appendTo(document.head);
+			}
+			const entry = frm._promo_entry = {wrapper, controls: {}, info: {}, data: {}, version: 0, detailFields: []};
+			const labels = {item: "Item / Barcode", qty: "Qty", uom: "UOM",
+				current_price_including_tax: "Selling (Incl. VAT)", discount_percent: "Disc. %",
+				discount_amount: "Disc. Amount", promo_price_including_tax: "Promo (Incl. VAT)", max_qty: "Max. Qty / Sale"};
+			const row = $('<div class="promo-entry-row"></div>').appendTo(wrapper);
+			for (const field of Object.keys(labels)) {
+				const df = frm.fields_dict.products.grid.get_docfield(field);
+				const cell = $('<div class="promo-entry-cell"></div>').appendTo(row);
+				if (field === "promo_price_including_tax") cell.addClass("promo-entry-highlight");
+				entry.controls[field] = frappe.ui.form.make_control({parent: cell, render_input: true,
+					df: {...df, label: __(labels[field]), hidden: 0, description: "",
+						read_only_depends_on: null, depends_on: null,
+						onchange: () => (entry.change = changeEntry(frm, field))}});
+				if (field === "item") entry.barcode = $('<div class="promo-entry-barcode"></div>').appendTo(cell);
+			}
+			const actions = $('<div class="promo-entry-actions"></div>').appendTo(row);
+			entry.button = $('<button type="button" class="btn"></button>').text("+").attr({"aria-label": __("Add Item"), title: __("Add Item (Alt+Enter)")})
+				.appendTo(actions).on('click', () => commitEntry(frm));
+			$('<small></small>').text(__("Alt + Enter")).appendTo(actions);
+			const info = $('<div class="promo-entry-info"></div>').appendTo(wrapper);
+			for (const [field, label] of Object.entries({purchase_price_including_tax: "Purchase Incl. VAT",
+				purchase_price: "Purchase Excl. VAT", vat_rate: "VAT Rate", current_price: "Selling Excl. VAT",
+				promo_price: "Promo Excl. VAT", gross_margin: "Gross Margin"})) {
+				const cell = $('<div></div>').appendTo(info);
+				$('<div class="promo-entry-info-label"></div>').text(__(label)).appendTo(cell);
+				entry.info[field] = $('<div class="promo-entry-info-value"></div>').text("—").appendTo(cell);
+			}
+			const shortcut = async event => {
+				if (!event.altKey || event.key !== "Enter" || window.cur_frm !== frm
+					|| !wrapper[0].isConnected || !wrapper.is(":visible")
+					|| frappe.ui?.open_dialogs?.length) return;
+				event.preventDefault();
+				event.stopPropagation();
+				if (event.repeat || entry.adding || frm._promo_save_promise || frappe.ui.form.is_saving) return;
+				entry.adding = true;
+				try {
+					const control = Object.values(entry.controls).find(control => control.$input?.is(event.target));
+					if (control && !control.df.read_only) {
+						const input = control.get_input_value();
+						const value = control.parse ? control.parse(input) : input;
+						if (String(value ?? "") !== String(entry.data[control.df.fieldname] ?? "")) {
+							await control.parse_validate_and_set_in_model(input);
+						}
+					}
+					await entry.change;
+					await entry.pending;
+					commitEntry(frm);
+				} finally { entry.adding = false; }
+			};
+			// Capture before Link controls and Desk shortcuts consume Enter.
+			if (frappe._promo_entry_shortcut) window.removeEventListener("keydown", frappe._promo_entry_shortcut, true);
+			entry.shortcut = shortcut;
+		}
+		if (frappe._promo_entry_shortcut) window.removeEventListener("keydown", frappe._promo_entry_shortcut, true);
+		frappe._promo_entry_shortcut = frm._promo_entry.shortcut;
+		window.addEventListener("keydown", frm._promo_entry.shortcut, true);
+		frm._promo_entry.wrapper.toggle(!frm.doc.promotion_scope || frm.doc.promotion_scope === "ITEM");
+	}
+
+	function renderEntry(entry) {
+		entry.rendering = true;
+		try {
+			for (const [field, control] of Object.entries(entry.controls)) {
+				const selected = entry.data.discount_input;
+				const fixed = flt(entry.data.promo_price) || flt(entry.data.promo_price_including_tax);
+				control.df.read_only = entry.detailFields.includes(field) || !!frappe.meta.get_docfield("Promo Price Item", field)?.read_only
+					|| (field.startsWith("promo_price") && !!selected)
+					|| (field === "discount_percent" && (fixed || selected === "Amount"))
+					|| (field === "discount_amount" && (fixed || selected === "Percent"));
+				control.refresh();
+				control.value = (field === "promo_price_including_tax"
+					? promoDisplayPrice(entry.data, field) : entry.data[field]) ?? "";
+				control.set_input(control.value);
+				// Programmatically loaded Link values are already resolved; blur need not validate them again.
+				if (control.df.fieldtype === "Link") control.last_value = control.value;
+
+			}
+			entry.barcode.text(entry.data.barcode || "");
+			const data = entry.data;
+			const effective = flt(data.discount_percent) ? flt(promoDisplayPrice(data, "promo_price"))
+				: flt(data.promo_price) || flt(data.current_price);
+			const currency = frappe.defaults.get_default("currency") || frappe.boot.sysdefaults.currency || "";
+			for (const [field, element] of Object.entries(entry.info)) {
+				let value = "—";
+				if (data.item) {
+					if (field === "gross_margin") value = effective > 0
+						? (100 * (effective - flt(data.purchase_price) * flt(data.qty)) / effective).toFixed(2) + "%" : "—";
+					else if (field === "vat_rate") value = flt(data[field]).toFixed(2) + "%";
+					else value = `${currency} ${flt(field === "promo_price" ? promoDisplayPrice(data, field) : data[field]).toFixed(2)}`.trim();
+				}
+				element.text(value);
+			}
+		} finally { entry.rendering = false; }
+	}
+
+	async function changeEntry(frm, field) {
+		const entry = frm._promo_entry;
+		if (entry.rendering) return;
+		const value = entry.controls[field].get_value();
+		if (String(entry.data[field] ?? "") === String(value ?? "")) return;
+		entry.data[field] = value;
+		if (["item", "uom", "price_list"].includes(field) && entry.data.item) {
+			const version = ++entry.version;
+			entry.loading = true;
+			entry.button.prop("disabled", true);
+			try {
+				const {message} = await lookupPromoItem(frm, {item_code: entry.data.item,
+					uom: field === "item" ? null : entry.data.uom,
+					price_list: entry.data.price_list || frm.doc.price_list || DEFAULT_PRICE_LIST});
+				if (version !== entry.version) return;
+				entry.data = field === "item" ? {...message} : {...entry.data, ...message, qty: entry.data.qty};
+				entry.unit = flt(message.current_price);
+				entry.unitIncl = flt(message.current_price_including_tax);
+			} finally {
+				if (version === entry.version) { entry.loading = false; entry.button.prop("disabled", false); }
+			}
+		}
+		updateEntryPrices(entry, field);
+		renderEntry(entry);
+	}
+
+	function updateEntryPrices(entry, field) {
+		const row = entry.data;
+		row.current_price = entry.unit * flt(row.qty);
+		row.current_price_including_tax = entry.unitIncl * flt(row.qty);
+		if (field === "discount_percent") row.discount_input = flt(row.discount_percent) ? "Percent" : "";
+		if (field === "discount_amount") row.discount_input = flt(row.discount_amount) ? "Amount" : "";
+		if (row.discount_input === "Percent") row.discount_amount = flt(row.current_price_including_tax * flt(row.discount_percent) / 100, 2);
+		if (row.discount_input === "Amount") row.discount_percent = row.current_price_including_tax ? flt(row.discount_amount / row.current_price_including_tax * 100, 6) : 0;
+		if (field === "promo_price") row.promo_price_including_tax = flt(row.promo_price * (1 + flt(row.vat_rate) / 100), 2);
+		if (field === "promo_price_including_tax") row.promo_price = flt(row.promo_price_including_tax / (1 + flt(row.vat_rate) / 100), 2);
+	}
+
+	function commitEntry(frm) {
+		const entry = frm._promo_entry;
+		if (entry.loading || frm._promo_save_promise || frappe.ui.form.is_saving || !entry.data.item || !frm.perm?.[0]?.write) return;
+		const data = entry.data;
+		if (flt(data.qty) <= 0) return frappe.msgprint(__("Qty must be greater than zero."));
+		if (flt(data.discount_percent) < 0 || flt(data.discount_percent) > 100) return frappe.msgprint(__("Discount % must be between 0 and 100."));
+		const empty = (frm.doc.products || []).find(row => !row.item && !row.item_group && !row.brand);
+		const row = empty ? Object.assign(empty, data) : frm.add_child("products", {...data});
+		row._promo_unit_current_price = entry.unit;
+		row._promo_unit_current_price_including_tax = entry.unitIncl;
+		frm.dirty();
+		frm.refresh_field("products");
+		lockPromoMethodFields(frm, row.doctype, row.name);
+		entry.data = {};
+		entry.unit = entry.unitIncl = 0;
+		renderEntry(entry);
+		frm.fields_dict.scan_barcode?.$input?.trigger("focus");
+	}
 
 	function lockPromoMethodFields(frm, cdt, cdn) {
 		const row = locals[cdt]?.[cdn];
@@ -487,10 +728,7 @@ function addScannedItem(frm, barcode) {
 				? "promo_price"
 				: null;
 		const gridRow = frm.fields_dict.products?.grid?.grid_rows_by_docname?.[cdn];
-		if (!gridRow) {
-			frm.refresh_field("products");
-			return;
-		}
+		if (!gridRow) return;
 
 		PROMO_FIELDS.forEach((fieldname) => {
 			const isPromoPriceField = fieldname === "promo_price" || fieldname === "promo_price_including_tax";

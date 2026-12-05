@@ -51,10 +51,16 @@ class TestDayCorrectionPermissions(unittest.TestCase):
         with self.assertRaises(frappe.PermissionError):
             service.authorize(self.closing, service.ADJUST)
 
-    def test_admin_integration_identity_cannot_reopen(self):
+    def test_admin_with_integration_role_can_reopen(self):
+        self.roles.return_value = ["Admin", "POS Integration User"]
+        service.authorize(self.closing, service.REOPEN)
+        self.closing.check_permission.assert_called_with("read")
+        self.employees.assert_not_called()
+
+    def test_admin_with_integration_role_cannot_make_other_corrections(self):
         self.roles.return_value = ["Admin", "POS Integration User"]
         with self.assertRaises(frappe.PermissionError):
-            service.authorize(self.closing, service.REOPEN)
+            service.authorize(self.closing, service.ADJUST)
 
     def test_admin_reopen_button_matches_authorization(self):
         self.roles.return_value = ["Admin"]
@@ -63,6 +69,8 @@ class TestDayCorrectionPermissions(unittest.TestCase):
         self.patch(frappe, "get_doc", return_value=self.closing)
         self.assertTrue(service.get_day_correction_actions("DAY")["reopen"])
         self.roles.return_value.append("POS Integration User")
+        self.assertTrue(service.get_day_correction_actions("DAY")["reopen"])
+        self.roles.return_value.remove("Admin")
         self.assertFalse(service.get_day_correction_actions("DAY")["reopen"])
 
     def test_shared_integration_identity_cannot_approve_corrections(self):

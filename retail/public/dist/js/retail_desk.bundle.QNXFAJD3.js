@@ -9749,6 +9749,17 @@ ${scan.serial_no}`.split(/\s*\n\s*/).filter(Boolean))].join("\n");
         request.method,
         Object.keys(request.args || {}).sort().filter((key) => request.args[key] != null).map((key) => [key, request.args[key]])
       ]);
+      window.retail.transaction_items.withTrackingUpdates = async (frm, update) => {
+        const nested = frm.__retail_light_depth || 0;
+        frm.__retail_light_depth = nested + 1;
+        if (!nested)
+          holdItemGrid(frm);
+        try {
+          return await update();
+        } finally {
+          releaseItemGrid(frm);
+        }
+      };
       const heavyItemForms = ["Purchase Order", "Sales Invoice", "Purchase Receipt", "Purchase Invoice"];
       const calculatedItemFields = [
         "qty",
@@ -9797,6 +9808,26 @@ ${scan.serial_no}`.split(/\s*\n\s*/).filter(Boolean))].join("\n");
       }
       function holdItemGrid(frm) {
         var _a;
+        if (["Sales Invoice", "Purchase Invoice", "Purchase Receipt"].includes(frm.doc.doctype) && frm.layout) {
+          if (typeof frm.refresh_fields === "function") {
+            frm.__retail_saved_refresh_fields = frm.refresh_fields;
+            frm.__retail_full_refresh_pending = false;
+            frm.refresh_fields = function() {
+              frm.__retail_full_refresh_pending = true;
+            };
+          }
+          frm.__retail_layout_refresh = [];
+          for (const method of ["refresh_dependency", "refresh_sections"]) {
+            const original = frm.layout[method];
+            if (typeof original !== "function")
+              continue;
+            const entry = { method, original, requested: false };
+            frm.__retail_layout_refresh.push(entry);
+            frm.layout[method] = function() {
+              entry.requested = true;
+            };
+          }
+        }
         frm.__retail_item_names = (frm.doc.items || []).map((row) => row.name).join("");
         frm.__retail_item_refresh_pending = false;
         snapshotItemFigures(frm);
@@ -9862,11 +9893,29 @@ ${scan.serial_no}`.split(/\s*\n\s*/).filter(Boolean))].join("\n");
           var _a2;
           return (row == null ? void 0 : row.name) && !((_a2 = grid.grid_rows_by_docname) == null ? void 0 : _a2[row.name]);
         });
-        if (refreshPending || names !== frm.__retail_item_names || missing) {
-          (_e = frm.refresh_field) == null ? void 0 : _e.call(frm, "items");
-          return;
+        const fullRefresh = frm.__retail_full_refresh_pending;
+        if (frm.__retail_saved_refresh_fields)
+          frm.refresh_fields = frm.__retail_saved_refresh_fields;
+        delete frm.__retail_saved_refresh_fields;
+        delete frm.__retail_full_refresh_pending;
+        try {
+          if (fullRefresh) {
+            frm.refresh_fields();
+          } else if (refreshPending || names !== frm.__retail_item_names || missing) {
+            (_e = frm.refresh_field) == null ? void 0 : _e.call(frm, "items");
+          } else {
+            paintItemFigures(frm);
+          }
+        } finally {
+          const layoutRefresh = frm.__retail_layout_refresh || [];
+          delete frm.__retail_layout_refresh;
+          for (const entry of layoutRefresh)
+            frm.layout[entry.method] = entry.original;
+          for (const entry of layoutRefresh) {
+            if (entry.requested)
+              entry.original.call(frm.layout);
+          }
         }
-        paintItemFigures(frm);
       }
       function snapshotItemFigures(frm) {
         var _a, _b;
@@ -12170,4 +12219,4 @@ ${scan.serial_no}`.split(/\s*\n\s*/).filter(Boolean))].join("\n");
     ["Purchase Order", "Purchase Invoice", "Purchase Receipt"].map((doctype) => [doctype, user_grid_view_settings_default[doctype]])
   );
 })();
-//# sourceMappingURL=retail_desk.bundle.RGFXCJSF.js.map
+//# sourceMappingURL=retail_desk.bundle.QNXFAJD3.js.map
