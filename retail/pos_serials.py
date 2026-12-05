@@ -86,6 +86,29 @@ def serial_fields(row, item, seen=None):
     return fields
 
 
+def provisional_pos_batch(item_code):
+    """Supply a batch identity for a completed sale pending purchase entry."""
+    import hashlib
+
+    # Serialize creation for the same item, including simultaneous counters.
+    frappe.get_doc("Item", item_code, for_update=True)
+    batch_id = "POS-PENDING-" + hashlib.sha256(item_code.encode()).hexdigest()[:20]
+    if frappe.db.exists("Batch", batch_id):
+        batch = frappe.get_doc("Batch", batch_id)
+        if batch.item == item_code and not cint(batch.disabled) and (
+            not batch.expiry_date or str(batch.expiry_date) >= today()
+        ):
+            return batch.name
+        # Retain historical/disabled batches unchanged.
+        batch_id += "-" + frappe.generate_hash(length=10)
+    batch = frappe.get_doc({"doctype": "Batch", "batch_id": batch_id, "item": item_code,
+        "description": "Provisional POS batch: purchase entry pending. Verify actual batch and dates when receiving stock.",
+        "manufacturing_date": None, "expiry_date": None})
+    batch.flags.retail_provisional_pos_batch = True
+    batch.insert(ignore_permissions=True)
+    return batch.name
+
+
 def allocate_missing_tracking(doc):
     """Allocate omitted POS tracking server-side; retain explicit selections."""
     from collections import defaultdict
@@ -170,12 +193,8 @@ def allocate_missing_tracking(doc):
                         fields=["name", "expiry_date"], order_by=batch_order, limit_page_length=0)
                     if based_on == "Expiry":
                         batches.sort(key=lambda batch: str(batch.expiry_date or "9999-12-31"))
-                    if not batches:
-                        frappe.throw(
-                            f"No enabled, unexpired batch exists for Item {row.item_code}. "
-                            "Create a valid batch to allow negative batch stock."
-                        )
-                    available_batches = {batches[0].name: 0}
+                    batch_name = batches[0].name if batches else provisional_pos_batch(row.item_code)
+                    available_batches = {batch_name: 0}
                 # Assign the shortage using the configured selection order.
                 batch = next(iter(available_batches))
                 selected[batch] = selected.get(batch, 0) + remaining

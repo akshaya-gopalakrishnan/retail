@@ -392,6 +392,7 @@ doc_events = {
 		"before_insert": "retail.domains.item.vat_pricing.apply_new_item_vat_defaults",
 		"before_naming": "retail.domains.item.naming.set_automatic_item_code",
 		"before_validate": [
+			"retail.domains.item.import_identity_guard.ensure_item_code",
 			"retail.domains.item.scale_item_validation.ensure_item_barcode",
 			"retail.domains.item.scale_item_validation.ensure_packing_barcodes",
 			"retail.domains.item.packing_sync.sync_uoms_and_barcodes",
@@ -873,6 +874,7 @@ override_whitelisted_methods.update(
 )
 boot_session.append("retail.access_control.boot_session")
 after_install.append("retail.access_control.install")
+after_install.append("retail.purchase_import_permissions.install")
 after_migrate.append("retail.access_control.install")
 after_install.append("retail.access_defaults.restrict_super_admin_to_access_settings")
 after_migrate.append("retail.access_defaults.restrict_super_admin_to_access_settings")
@@ -1293,6 +1295,8 @@ if isinstance(doc_events["Sales Invoice"]["before_validate"], str):
 	doc_events["Sales Invoice"]["before_validate"] = [doc_events["Sales Invoice"]["before_validate"]]
 doc_events["Sales Invoice"]["before_validate"].append("retail.backend_sales_admin.validate")
 doctype_js["Sales Invoice"].append("public/js/forms/backend_sales_admin.js")
+doc_events["Sales Invoice"]["before_validate"].append("retail.domains.sales.invoice_accounts.set_missing_income_accounts")
+doctype_js["Sales Invoice"].append("public/js/forms/sales_invoice_accounts.js")
 
 doc_events["Sales Invoice"].setdefault("before_insert", []).append("retail.backend_sales_admin.before_insert")
 doc_events["Sales Invoice"].setdefault("after_insert", []).append("retail.backend_sales_admin.after_insert")
@@ -1333,3 +1337,6 @@ after_sync.append("retail.patches.item_lookup_indexes.execute")
 after_migrate.append("retail.patches.item_lookup_indexes.execute")
 after_migrate.append("retail.document_print_layout.install")
 page_js = {"print": "public/js/printing/numbered_documents.js"}
+
+# Compact Cashier Shift form with expanding notes.
+doctype_js.setdefault("POS Cashier Shift", []).append("public/js/forms/pos_cashier_shift_layout.js")

@@ -87,15 +87,15 @@ class TestPurchaseMasterRates(unittest.TestCase):
             master_rates.update_purchase_master_rates(self.doc)
             apply.assert_not_called()
 
-    def test_pr_and_pi_update_purchased_packing_with_discounted_company_rate(self):
+    def test_pr_and_pi_rebase_all_enabled_purchase_packings(self):
         self.row.uom = 'Box-10'
         self.row.conversion_factor = 10
         self.row.base_net_rate = 100
-        self.row.price_list_rate = 1000
         self.item.custom_retail_packing_detail = [
-            frappe._dict(name='PACK', uom='Box-10', purchase_vat_mode='Including VAT',
-                         purchase_vat_confirmed=1, selling_net_rate=150),
-            frappe._dict(name='OTHER', uom='Carton-100', purchase_rate=9999),
+            frappe._dict(name='PACK', uom='Box-10', conversion_factor=10,
+                purchase_vat_mode='Including VAT', purchase_vat_confirmed=1, selling_net_rate=150),
+            frappe._dict(name='OTHER', uom='Carton-100', conversion_factor=100, purchase_rate=9999),
+            frappe._dict(name='DISABLED', uom='Old', conversion_factor=2, disabled=1),
         ]
         with patch.object(rate_audit, '_require_price_manager'), patch.object(
             frappe, 'get_doc', return_value=self.item
@@ -111,29 +111,32 @@ class TestPurchaseMasterRates(unittest.TestCase):
                     self.doc.doctype = doctype
                     master_rates.update_purchase_master_rates(self.doc)
                     self.assertEqual(audit.call_args.kwargs['new_net_rate'], 10)
-                    db.set_value.assert_called_once()
-                    self.assertEqual(db.set_value.call_args.args[:2], ('Retail Packing Detail', 'PACK'))
-                    values = db.set_value.call_args.args[2]
+                    writes = {c.args[1]: c.args[2] for c in db.set_value.call_args_list}
+                    self.assertEqual(set(writes), {'PACK', 'OTHER'})
+                    values = writes['PACK']
                     self.assertEqual(values['purchase_net_rate'], 100)
                     self.assertEqual(values['purchase_rate'], 105)
-                    self.assertEqual(values['purchase_vat_amount'], 5)
-                    self.assertEqual(values['purchase_gross_rate'], 105)
                     self.assertEqual(values['purchase_vat_status'], 'Incl 5% OK')
                     self.assertEqual(values['packing_margin'], 50)
+                    self.assertEqual(writes['OTHER']['purchase_net_rate'], 1000)
                     self.assertFalse(any(key.startswith('selling_') for key in values))
-                    self.assertEqual([(call.kwargs['uom'], call.args[2]) for call in prices.call_args_list],
-                                     [('Nos', 10), ('Box-10', 100)])
+                    self.assertEqual({c.kwargs['uom']: c.args[2] for c in prices.call_args_list},
+                                     {'Nos': 10, 'Box-10': 100, 'Carton-100': 1000})
 
-    def test_purchase_lookup_prices_convert_company_currency_to_price_list_currency(self):
+    def test_lookup_prices_convert_company_currency_for_all_packings(self):
+        self.item.custom_retail_packing_detail = [
+            frappe._dict(name='PACK', uom='Box', conversion_factor=12),
+            frappe._dict(name='SMALL', uom='Pair', conversion_factor=2),
+        ]
         with patch.object(frappe, 'db', Mock()), patch.object(
             master_rates, '_currency_factor', return_value=2
-        ), patch.object(item_price_sync, 'sync_item_price') as prices:
-            master_rates._sync_purchase_lookup_prices(self.doc, self.row, self.item, 'Box', 10, 12)
-            self.assertEqual([(call.kwargs['uom'], call.args[2]) for call in prices.call_args_list],
-                             [('Nos', 5), ('Box', 60)])
-            prices.reset_mock()
-            master_rates._sync_purchase_lookup_prices(self.doc, self.row, self.item, 'Nos', 10, 1)
-            prices.assert_called_once()
+        ), patch.object(rate_audit, '_get_item_direction_vat_rate', return_value=0), patch.object(
+            item_price_sync, 'sync_item_price'
+        ) as prices:
+            master_rates._update_master_packings(
+                self.doc, self.row, self.item, 'Purchase', 10, 'Box', 12)
+            self.assertEqual({c.kwargs['uom']: c.args[2] for c in prices.call_args_list},
+                             {'Nos': 5, 'Box': 60, 'Pair': 10})
 
     def test_missing_buying_price_uses_exact_packing_net_rate_and_currency(self):
         self.item.custom_purchase_net_rate = 10
@@ -146,25 +149,67 @@ class TestPurchaseMasterRates(unittest.TestCase):
                 self.assertEqual(item_price_sync.get_purchase_master_lookup_rate(
                     frappe._dict(uom=uom, plc_conversion_rate=2), 'ITEM'), expected)
 
-    def test_packing_exclusive_and_exempt_prices_preserve_entry_mode(self):
+    def test_packing_exclusive_exempt_and_bankers_rounding(self):
         self.item.custom_retail_packing_detail = [
-            frappe._dict(name='PACK', uom='Box', purchase_vat_mode='Excluding VAT')
+            frappe._dict(name='PACK', uom='Nos', conversion_factor=1,
+                         purchase_vat_mode='Excluding VAT')
         ]
-        for vat_rate, gross in [(5, 105), (0, 100)]:
+        for vat_rate, gross in [(5, 3.04), (0, 2.9)]:
             with self.subTest(vat_rate=vat_rate), patch.object(
                 rate_audit, '_get_item_direction_vat_rate', return_value=vat_rate
+            ), patch.object(master_rates, '_currency_factor', return_value=1), patch.object(
+                item_price_sync, 'sync_item_price'
             ), patch.object(frappe, 'db', Mock()) as db:
-                master_rates._update_purchased_packing(self.item, 'Box', 100)
+                master_rates._update_master_packings(
+                    self.doc, self.row, self.item, 'Purchase', 2.9, 'Nos', 1)
                 values = db.set_value.call_args.args[2]
-                self.assertEqual(values['purchase_rate'], 100)
+                self.assertEqual(values['purchase_rate'], 2.9)
                 self.assertEqual(values['purchase_gross_rate'], gross)
                 self.assertEqual(values['purchase_vat_mode'], 'Excluding VAT')
 
-    def test_purchase_without_matching_packing_does_not_change_other_packings(self):
-        self.item.custom_retail_packing_detail = [frappe._dict(name='PACK', uom='Box-10')]
-        with patch.object(frappe, 'db', Mock()) as db:
-            for uom in ('Nos', 'Unknown'):
-                master_rates._update_purchased_packing(self.item, uom, 10)
+    def test_selling_rebases_fractional_packs_preserving_explicit_override(self):
+        self.item.stock_uom = 'Kg'
+        self.item.custom_retail_packing_detail = [
+            frappe._dict(name='SMALL', uom='PCS-0.2', conversion_factor=.2,
+                         selling_vat_mode='Including VAT', purchase_net_rate=1, barcode=None),
+            frappe._dict(name='OVERRIDE', uom='PCS-0.5', conversion_factor=.5,
+                         selling_vat_mode='Excluding VAT'),
+        ]
+        with patch.object(master_rates, '_currency_factor', return_value=2), patch.object(
+            rate_audit, '_get_item_direction_vat_rate', return_value=5
+        ), patch.object(item_price_sync, 'sync_item_price') as prices, patch.object(
+            frappe, 'db', Mock()
+        ) as db:
+            master_rates._update_master_packings(
+                self.doc, self.row, self.item, 'Selling', 7.62, 'Kg', 1,
+                {'Kg': 3.81, 'PCS-0.5': 3})
+            writes = {c.args[1]: c.args[2] for c in db.set_value.call_args_list}
+            self.assertEqual(writes['SMALL']['selling_net_rate'], 1.52)
+            self.assertEqual(writes['SMALL']['selling_gross_rate'], 1.6)
+            self.assertEqual(writes['SMALL']['packing_margin'], .52)
+            self.assertEqual(writes['OVERRIDE']['selling_net_rate'], 6)
+            self.assertEqual(writes['OVERRIDE']['selling_vat_mode'], 'Excluding VAT')
+            self.assertEqual({c.kwargs['uom']: c.args[2] for c in prices.call_args_list},
+                             {'Kg': 3.81, 'PCS-0.2': .76, 'PCS-0.5': 3})
+            sources = {c.kwargs['uom']: c.kwargs['source']['doctype'] for c in prices.call_args_list}
+            self.assertEqual(sources, {'Kg': 'Item', 'PCS-0.2': 'Item', 'PCS-0.5': 'Purchase Receipt'})
+            self.assertIsNone(self.item.custom_retail_packing_detail[0].barcode)
+            for values in writes.values():
+                self.assertFalse({'barcode', 'uom', 'conversion_factor'} & values.keys())
+                self.assertFalse(any(k.startswith('purchase_') for k in values))
+
+    def test_invalid_enabled_packing_factor_rejects_update(self):
+        self.item.custom_retail_packing_detail = [
+            frappe._dict(name='PACK', uom='Box', conversion_factor=0)
+        ]
+        with patch.object(master_rates, '_currency_factor', return_value=1), patch.object(
+            rate_audit, '_get_item_direction_vat_rate', return_value=0
+        ), patch.object(frappe, 'throw', side_effect=ValueError), patch.object(
+            frappe, 'db', Mock()
+        ) as db:
+            with self.assertRaises(ValueError):
+                master_rates._update_master_packings(
+                    self.doc, self.row, self.item, 'Purchase', 10, 'Nos', 1)
             db.set_value.assert_not_called()
 
     def test_selling_stock_override_wins_and_packing_converts(self):

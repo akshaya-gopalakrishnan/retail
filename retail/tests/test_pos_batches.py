@@ -8,6 +8,45 @@ from retail.pos_serials import apply_master_batches, serial_fields
 
 
 class TestPOSBatches(unittest.TestCase):
+    def test_only_internal_provisional_creation_omits_expiry_validation(self):
+        from retail.batch import RetailBatch
+        from erpnext.stock.doctype.batch.batch import Batch
+        for is_new, provisional in ((True, True), (True, False), (False, True), (False, False)):
+            doc = SimpleNamespace(is_new=lambda: is_new,
+                flags=frappe._dict(retail_provisional_pos_batch=provisional))
+            # Use a real RetailBatch instance so super() retains its normal binding.
+            batch = RetailBatch({"doctype": "Batch", "item": "ITEM"})
+            batch.manufacturing_date = "2026-11-29"
+            batch.flags = doc.flags
+            with patch.object(RetailBatch, "is_new", return_value=is_new), \
+                    patch.object(Batch, "set_expiry_date") as native:
+                batch.set_expiry_date()
+                self.assertEqual(native.call_count, 0 if is_new and provisional else 1)
+                if is_new and provisional:
+                    self.assertIsNone(batch.manufacturing_date)
+                    self.assertIsNone(batch.expiry_date)
+
+    def test_provisional_batch_reuses_identity_and_leaves_dates_unknown(self):
+        from retail.pos_serials import provisional_pos_batch
+        item = frappe._dict(name="ITEM")
+        with patch("retail.pos_serials.frappe.get_doc") as get_doc, \
+                patch("retail.pos_serials.frappe.db.exists", return_value=False):
+            from unittest.mock import MagicMock
+            batch = MagicMock(name="batch")
+            batch.name = "PROVISIONAL"
+            get_doc.side_effect = [item, batch]
+            self.assertEqual(provisional_pos_batch("ITEM"), "PROVISIONAL")
+            get_doc.assert_any_call("Item", "ITEM", for_update=True)
+            fields = get_doc.call_args.args[0]
+            self.assertIsNone(fields["manufacturing_date"])
+            self.assertIsNone(fields["expiry_date"])
+            self.assertTrue(batch.flags.retail_provisional_pos_batch)
+            batch.insert.assert_called_once_with(ignore_permissions=True)
+        with patch("retail.pos_serials.frappe.get_doc", side_effect=[item,
+                frappe._dict(name="EXISTING", item="ITEM", disabled=0, expiry_date=None)]), \
+                patch("retail.pos_serials.frappe.db.exists", return_value=True):
+            self.assertEqual(provisional_pos_batch("ITEM"), "EXISTING")
+
     def test_batch_row_and_ordinary_row(self):
         item = frappe._dict(name="ITEM", has_batch_no=1)
         with patch("retail.pos_serials.frappe.db.get_value", return_value=frappe._dict(item="ITEM", disabled=0)):
@@ -68,7 +107,7 @@ class TestPOSBatches(unittest.TestCase):
                             allocate_missing_tracking(doc)
                         create.assert_not_called()
 
-    def test_negative_stock_still_requires_an_eligible_batch(self):
+    def test_missing_batch_uses_provisional_identity(self):
         from retail.pos_serials import allocate_missing_tracking
         doc = SimpleNamespace(items=[frappe._dict(name="ROW",item_code="ITEM",warehouse="WH",stock_qty=1)],
             is_return=0,name="POS",company="CO",doctype="POS Invoice",posting_date="2026-10-31",
@@ -78,10 +117,12 @@ class TestPOSBatches(unittest.TestCase):
                 patch("erpnext.stock.stock_ledger.is_negative_stock_allowed", return_value=True), \
                 patch("erpnext.stock.doctype.batch.batch.get_available_batches", return_value={}), \
                 patch("retail.pos_serials.frappe.get_all", return_value=[]), \
-                patch("retail.pos_serials.frappe.throw", side_effect=ValueError) as throw:
-            with self.assertRaises(ValueError):
-                allocate_missing_tracking(doc)
-            self.assertIn("No enabled, unexpired batch", throw.call_args.args[0])
+                patch("retail.pos_serials.provisional_pos_batch", return_value="POS-PENDING-TEST") as provisional, \
+                patch("erpnext.stock.serial_batch_bundle.SerialBatchCreation") as create:
+            create.return_value.make_serial_and_batch_bundle.return_value = frappe._dict(name="BUNDLE")
+            allocate_missing_tracking(doc)
+            provisional.assert_called_once_with("ITEM")
+            self.assertEqual(create.call_args.args[0]["batches"], {"POS-PENDING-TEST": 1})
 
     def test_backdated_negative_sale_uses_existing_batch_without_prior_stock(self):
         from retail.pos_serials import allocate_missing_tracking

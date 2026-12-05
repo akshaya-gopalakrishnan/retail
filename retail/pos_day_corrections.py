@@ -34,10 +34,11 @@ def authorize(closing, privilege):
     if frappe.session.user == "Administrator":
         return
     roles = frappe.get_roles()
-    if "POS Integration User" in roles:
-        deny()
+    # Admin is an explicit reopen grant, including users assigned multiple roles.
     if privilege == REOPEN and "Admin" in roles:
         return
+    if "POS Integration User" in roles:
+        deny()
     employees = frappe.get_all("Employee", filters={"user_id": frappe.session.user, "status": "Active"},
         fields=["name", "branch", "pos_operator_privilege", "pos_login_enabled"])
     if not any(e.branch == closing.branch and e.pos_login_enabled and
@@ -478,7 +479,7 @@ def get_day_correction_actions(day_closing):
                 "status": "Active", "branch": closing.branch, "pos_login_enabled": 1},
                 fields=["pos_operator_privilege"]):
             privileges.update(k for k, allowed in profile_privileges(employee.pos_operator_privilege).items() if allowed)
-    if "Admin" in frappe.get_roles() and "POS Integration User" not in frappe.get_roles():
+    if "Admin" in frappe.get_roles():
         privileges.add(REOPEN)
     return {"reopen": closing.docstatus == 1 and REOPEN in privileges,
             "recalculate": closing.docstatus == 0 and bool(closing.amended_from) and "DAY_CLOSING" in privileges,

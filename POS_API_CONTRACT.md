@@ -154,6 +154,7 @@ Response example:
         "has_serial_no": 1,
         "serial_numbers": ["SERIAL-001", "SERIAL-002"],
         "has_batch_no": 1,
+        "shelf_life_in_days": 365,
         "batches": [
           {
             "batch_no": "BATCH-001",
@@ -577,6 +578,8 @@ Response example:
 
 The selected `business_date` (or legacy `posting_date`, defaulting to today) is stored on the cashier shift and determines its day closing, reopen and correction membership. `opened_at` and `closed_at` remain actual timestamps and may fall on a different calendar date.
 
+`floating_amount` is optional: send a number, `null`, or omit it. Null or omitted values are stored as zero. It is recorded separately on the cashier shift and does not change opening balances, expected cash, or variance calculations.
+
 Request JSON:
 
 ```json
@@ -590,6 +593,7 @@ Request JSON:
   "external_session_reference": "KARAMA-C001-T001-SESSION-20260625-000001",
   "business_date": "2026-06-25",
   "opened_at": "2026-06-25 09:00:00",
+  "floating_amount": null,
   "opening_balances": [{"mode_of_payment": "Cash", "opening_amount": 100}]
 }
 ```
@@ -1018,6 +1022,7 @@ metadata is optional:
       "rate": 100,
       "rate_includes_vat": 0,
       "discount_amount": 0,
+      "item_roundoff": 0,
       "amount": 100,
       "net_amount": 100,
       "vat_rate": 0,

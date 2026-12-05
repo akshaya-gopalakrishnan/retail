@@ -39,7 +39,7 @@ def update_selling_master_rate(doc, row, item, requests):
 	factor = _factor(item, uom, row.get("conversion_factor") if uom == row.get("uom") else 1)
 	currency = frappe.db.get_value("Price List", "Standard Selling", "currency")
 	rate = rate * _currency_factor(doc, currency) / factor
-	_apply(doc, row, item, "Selling", rate, uom, factor)
+	_apply(doc, row, item, "Selling", rate, uom, factor, packing_rates=requests)
 
 
 def _factor(item, uom, factor):
@@ -60,7 +60,7 @@ def _currency_factor(doc, currency):
 	frappe.throw("Cannot convert the rate currency to the company's currency for Item Master.")
 
 
-def _apply(doc, row, item, direction, net_rate, uom, factor):
+def _apply(doc, row, item, direction, net_rate, uom, factor, packing_rates=None):
 	if net_rate <= 0:
 		return
 	rate_audit._apply_item_rate_update(
@@ -68,47 +68,75 @@ def _apply(doc, row, item, direction, net_rate, uom, factor):
 		source_doctype=doc.doctype, source_name=doc.name, source_row=row.name,
 		supplier=doc.get("supplier"), uom=uom or item.stock_uom,
 		conversion_factor=factor, vat_basis="Excluding VAT",
-		remarks="PR/PI Item Master checkbox: company currency, stock UOM; VAT from Item tax template.",
+		remarks="PR/PI Item Master checkbox: company currency, stock UOM; VAT from Item tax template. Packing sync v2.",
 	)
-	if direction == "Purchase":
-		_update_purchased_packing(item, uom, net_rate * factor)
-		_sync_purchase_lookup_prices(doc, row, item, uom, net_rate, factor)
+	_update_master_packings(doc, row, item, direction, flt(net_rate, 2), uom, factor, packing_rates)
 	frappe.clear_document_cache("Item", item.name)
 
 
-def _sync_purchase_lookup_prices(doc, row, item, uom, net_rate, factor):
-	"""Keep the price-list values used by new purchase rows aligned with the master."""
+def _update_master_packings(doc, row, item, direction, net_rate, uom, factor, packing_rates=None):
+	"""An explicit master update rebases enabled packs without saving the Item.
+
+	Keep explicit selling prices selected on this purchase document. Other packs
+	follow the new stock-UOM rate, including old zero/default prices. Updating a
+	master never allocates barcodes or changes UOMs or historical transactions.
+	"""
 	from retail.domains.item.item_price_sync import sync_item_price
-
-	currency = frappe.db.get_value("Price List", "Standard Buying", "currency")
-	price_currency_factor = _currency_factor(doc, currency)
-	source = {"doctype": doc.doctype, "name": doc.name, "company": doc.company, "row": row.name}
-	sync_item_price(item, "Standard Buying", net_rate / price_currency_factor,
-		uom=item.stock_uom, source=source)
-	if uom and uom != item.stock_uom:
-		sync_item_price(item, "Standard Buying", net_rate * factor / price_currency_factor,
-			uom=uom, source=source)
-
-
-def _update_purchased_packing(item, uom, packing_net_rate):
-	"""Update only the purchased packing, preserving its VAT entry mode."""
 	from retail.domains.item.vat_pricing import _get_packing_vat_status
 
+	side = "purchase" if direction == "Purchase" else "selling"
+	price_list = "Standard Buying" if direction == "Purchase" else "Standard Selling"
+	currency = frappe.db.get_value("Price List", price_list, "currency")
+	price_currency_factor = _currency_factor(doc, currency)
+	vat_rate = rate_audit._get_item_direction_vat_rate(item, direction)
+	master_state = rate_audit._make_rate_state(net_rate, vat_rate)
+	prices = {item.stock_uom: net_rate}
+	if uom and uom != item.stock_uom:
+		prices[uom] = net_rate * factor
+
 	for packing in item.get("custom_retail_packing_detail") or []:
-		if packing.get("uom") != uom:
+		if packing.get("disabled"):
 			continue
-		vat_rate = rate_audit._get_item_direction_vat_rate(item, "Purchase")
+		packing_factor = flt(packing.get("conversion_factor"))
+		if not packing.get("uom") or packing_factor <= 0:
+			frappe.throw(f"Missing positive packing conversion for {item.name} / {packing.name}.")
+		packing_net_rate = net_rate * packing_factor
+		mode = packing.get(f"{side}_vat_mode") or "Excluding VAT"
+		# Requests are in price-list currency, unlike company-currency master rates.
+		explicit_rate = packing.uom != item.stock_uom and flt((packing_rates or {}).get(packing.uom)) > 0
+		if explicit_rate:
+			packing_net_rate = flt(packing_rates[packing.uom]) * price_currency_factor
 		state = rate_audit._make_rate_state(packing_net_rate, vat_rate)
-		mode = packing.get("purchase_vat_mode") or "Excluding VAT"
-		frappe.db.set_value("Retail Packing Detail", packing.name, {
-			"purchase_rate": state["gross"] if mode == "Including VAT" else state["net"],
-			"purchase_vat_mode": mode,
-			"purchase_vat_rate": vat_rate,
-			"purchase_net_rate": state["net"],
-			"purchase_vat_amount": state["vat"],
-			"purchase_gross_rate": state["gross"],
-			"purchase_vat_status": _get_packing_vat_status(
-				mode, vat_rate, packing.get("purchase_vat_confirmed")
+		if not explicit_rate and mode == "Including VAT":
+			# Scale the maintained inclusive price before deriving/rounding net.
+			# E.g. 35.00/kg -> 17.50 per half kg, not 17.49 from rounded net.
+			gross = flt(master_state["gross"] * packing_factor, 2)
+			state = rate_audit._make_rate_state(gross / (1 + vat_rate / 100), vat_rate, gross)
+		values = {
+			f"{side}_rate": state["gross"] if mode == "Including VAT" else state["net"],
+			f"{side}_vat_mode": mode,
+			f"{side}_vat_rate": vat_rate,
+			f"{side}_net_rate": state["net"],
+			f"{side}_vat_amount": state["vat"],
+			f"{side}_gross_rate": state["gross"],
+			f"{side}_vat_status": _get_packing_vat_status(
+				mode, vat_rate, packing.get(f"{side}_vat_confirmed")
 			),
-			"packing_margin": flt(flt(packing.get("selling_net_rate")) - state["net"], 2),
-		}, update_modified=False)
+		}
+		packing.update(values)
+		values["packing_margin"] = flt(
+			flt(packing.get("selling_net_rate")) - flt(packing.get("purchase_net_rate")), 2)
+		frappe.db.set_value("Retail Packing Detail", packing.name, values)
+		prices[packing.uom] = state["net"]
+
+	source = {"doctype": doc.doctype, "name": doc.name, "company": doc.company, "row": row.name}
+	for packing_uom, rate in prices.items():
+		price_source = source
+		if direction == "Selling" and not (
+			packing_uom != item.stock_uom and flt((packing_rates or {}).get(packing_uom)) > 0
+		):
+			# Like the audited master, derived defaults survive purchase cancellation.
+			# Explicit document packing overrides keep their existing rollback history.
+			price_source = {**source, "doctype": "Item", "name": item.name}
+		sync_item_price(item, price_list, rate / price_currency_factor,
+			uom=packing_uom, source=price_source)

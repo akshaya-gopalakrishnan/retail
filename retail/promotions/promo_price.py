@@ -32,7 +32,8 @@ def get_item_for_promo_price(barcode=None, price_list=None, item_code=None, uom=
 	item = frappe.db.get_value(
 		"Item",
 		item_code,
-		["item_group", "stock_uom", "custom_barcode", "custom_sales_net_rate", "custom_sales_gross_rate", "custom_sales_vat_amount", "custom_tax"],
+		["item_name", "item_group", "stock_uom", "custom_barcode", "custom_sales_net_rate", "custom_sales_gross_rate", "custom_sales_vat_amount", "custom_tax",
+		 "custom_purchase_net_rate", "custom_purchase_gross_rate", "custom_default_purchase_rate", "last_purchase_rate", "custom_purchase_tax_template"],
 		as_dict=True,
 	)
 	if not item:
@@ -47,6 +48,8 @@ def get_item_for_promo_price(barcode=None, price_list=None, item_code=None, uom=
 	current_price_including_tax = flt(item.custom_sales_gross_rate) or current_price * (1 + vat_rate / 100)
 	return {
 		"item": item_code,
+		"item_name": item.item_name,
+		"stock_uom": item.stock_uom,
 		"barcode": barcode or item.custom_barcode or "",
 		"uom": item_uom or item.stock_uom,
 		"current_price": current_price,
@@ -54,7 +57,7 @@ def get_item_for_promo_price(barcode=None, price_list=None, item_code=None, uom=
 		"vat_rate": vat_rate,
 		"price_list": price_list or "Standard Selling",
 		"qty": 1,
-		**get_purchase_prices(item_code, item_uom or item.stock_uom),
+		**_purchase_prices_from_item(item_code, item_uom or item.stock_uom, item),
 	}
 
 
@@ -68,6 +71,10 @@ def get_purchase_prices(item_code, uom=None):
 	)
 	if not item:
 		frappe.throw("No item found for {0}".format(item_code))
+	return _purchase_prices_from_item(item_code, uom, item)
+
+
+def _purchase_prices_from_item(item_code, uom, item):
 	net = flt(item.custom_purchase_net_rate or item.custom_default_purchase_rate or item.last_purchase_rate)
 	gross = flt(item.custom_purchase_gross_rate) or net * (1 + get_item_tax_rate(item.custom_purchase_tax_template) / 100)
 	if uom and uom != item.stock_uom:

@@ -1618,6 +1618,7 @@ def _catalog_master_data(warehouse, modified_after=None):
 		"is_stock_item",
 		"has_serial_no",
 		"has_batch_no",
+		"shelf_life_in_days",
 		"custom_scale_item as is_scalable_item",
 		"custom_scale_barcode_type as scale_barcode_type",
 		"custom_is_open_price as is_open_price",
@@ -1650,6 +1651,11 @@ def _catalog_master_data(warehouse, modified_after=None):
 		fields=item_fields,
 		limit_page_length=0,
 	)
+	# Legacy imports may retain a document ID without populating Item Code.
+	# Normalize before serial/batch, packing, tax and warehouse lookups.
+	for item in items:
+		if not item.get("item_code"):
+			item.item_code = item.name
 	item_codes = [item.item_code for item in items if item.item_code]
 	from retail.pos_serials import apply_master_batches, apply_master_serials
 	apply_master_serials(items, warehouse)
@@ -1905,6 +1911,10 @@ def verify_cashier_quick_pin(data=None, **kwargs):
 
 @frappe.whitelist()
 def create_pos_invoice(data=None, **kwargs):
+	"""Accept item_roundoff on each item, retaining it in the completed payload.
+
+	This receipt value is informational; supplied amounts and totals remain authoritative.
+	"""
 	_assert_pos_user()
 	payload = _as_dict(data, **kwargs)
 	from retail.pos_payment_modifications import is_modification, correct
@@ -2449,6 +2459,7 @@ def open_cashier_shift(data=None, **kwargs):
 				"business_date": _business_date(payload),
 				"opening_time": payload.get("opened_at") or (str(_business_date(payload)) + " 00:00:00"),
 				"opening_amount": _cash_amount(payload.get("opening_balances"), "opening_amount"),
+				"floating_amount": flt(payload.get("floating_amount")),
 				"device_api_user": frappe.session.user,
 				"external_open_reference": payload.external_pos_reference,
 				"external_shift_reference": payload.get("external_shift_reference"),

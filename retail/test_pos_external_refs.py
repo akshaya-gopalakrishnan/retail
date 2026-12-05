@@ -33,7 +33,9 @@ class TestOfflineReferences(unittest.TestCase):
 		self.base = json.loads(frappe.db.get_value("POS Sync Log", "PSL-2644", "request_json"))
 		original_counter = pos_sync._counter(self.base["branch"], self.base["counter_code"])
 		self.branch = frappe.get_doc({"doctype": "Branch", "branch": "Offline Test " + self.token}).insert()
+		designation = frappe.get_doc({"doctype": "Designation", "designation_name": "Offline Test " + self.token}).insert()
 		self.employee = frappe.get_doc({"doctype": "Employee", "first_name": "Offline Test " + self.token,
+			"designation": designation.name,
 			"company": original_counter.company, "gender": "Male", "date_of_birth": "1990-01-01",
 			"date_of_joining": "2020-01-01", "status": "Active"}).insert()
 		profile = frappe.copy_doc(frappe.get_doc("POS Profile", original_counter.pos_profile))
@@ -112,6 +114,29 @@ class TestOfflineReferences(unittest.TestCase):
 		result = pos_sync.open_cashier_shift(changed)
 		self.assertEqual(result["status"], "Failed")
 		self.assertIn("Reference conflict", result["error"])
+
+	def _check_floating_amount(self, expected):
+		opening = self.open()
+		shift = frappe.get_doc("POS Cashier Shift", opening["cashier_shift"])
+		self.assertEqual(shift.floating_amount, expected)
+		self.assertEqual(shift.opening_amount, 100)
+		self.assertEqual(pos_sync._expected_cash_for_shift(shift.name), 100)
+		self.assertTrue(pos_sync.open_cashier_shift(copy.deepcopy(self.opening))["duplicate"])
+
+	def test_open_floating_amount_number(self):
+		self.opening["floating_amount"] = 75.50
+		self._check_floating_amount(75.50)
+
+	def test_open_floating_amount_null(self):
+		self.opening["floating_amount"] = None
+		self._check_floating_amount(0)
+
+	def test_open_floating_amount_omitted(self):
+		self._check_floating_amount(0)
+
+	def test_open_floating_amount_zero(self):
+		self.opening["floating_amount"] = 0
+		self._check_floating_amount(0)
 
 	def test_mismatched_session_is_rejected_before_sale_posting(self):
 		self.open()

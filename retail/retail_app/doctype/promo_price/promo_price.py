@@ -1,7 +1,7 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import flt
+from frappe.utils import flt, getdate, get_time
 from retail.promotions.schedule import sync_scheme_hours
 from retail.promotions.promo_price import get_purchase_prices, synchronize_discount
 
@@ -10,6 +10,7 @@ from retail.promotions.scheme_builder import (
 	build_new_scheme,
 	ensure_products,
 	retire_linked_schemes,
+	retire_scheme,
 	update_linked_schemes,
 	validate_active_dates,
 )
@@ -35,6 +36,7 @@ class PromoPrice(Document):
 			frappe.throw(_("Select a valid promotion scope."))
 		if scope == "WHOLE BILL" and len(self.products) != 1:
 			frappe.throw(_("Whole Bill requires one promotion row for all items."))
+		purchase_prices = {}
 		for row in self.products:
 			if any(row.get(field) for field in ("item", "item_group", "brand") if field != target):
 				frappe.throw(_("Row #{0}: Only the selected promotion scope is allowed.").format(row.idx))
@@ -42,7 +44,10 @@ class PromoPrice(Document):
 				frappe.throw(_("Row #{0}: Select {1}.").format(row.idx, scope))
 			synchronize_discount(row)
 			if row.item:
-				row.update(get_purchase_prices(row.item, row.uom))
+				key = (row.item, row.uom)
+				if key not in purchase_prices:
+					purchase_prices[key] = get_purchase_prices(*key)
+				row.update(purchase_prices[key])
 			else:
 				row.purchase_price = row.purchase_price_including_tax = 0
 
@@ -54,8 +59,18 @@ class PromoPrice(Document):
 				frappe.throw(_("Row #{0}: Enter Promo Price or Discount %.").format(row.idx))
 
 	def sync_promotional_scheme(self):
-		retire_linked_schemes(self)
+		before = self.get_doc_before_save()
+		retained = self.unchanged_scheme_links(before)
+		old_links = {link.promotional_scheme for link in self.get("linked_schemes") or []}
+		if before:
+			old_links.update(link.promotional_scheme for link in before.get("linked_schemes") or [])
+		for name in old_links - set(retained.values()):
+			retire_scheme(name)
+		self.set("linked_schemes", [])
 		for row in self.products:
+			if row.name in retained:
+				self.append("linked_schemes", {"promotional_scheme": retained[row.name]})
+				continue
 			apply_on = "Brand" if row.get("brand") else "Item Code" if row.item else "Item Group"
 			scheme = build_new_scheme(self, apply_on)
 			scheme.name = f"{self.name}-{row.idx}-{frappe.generate_hash(length=6)}"
@@ -87,3 +102,36 @@ class PromoPrice(Document):
 			self.append("linked_schemes", {"promotional_scheme": scheme.name})
 
 		update_linked_schemes(self)
+
+
+	def unchanged_scheme_links(self, before):
+		"""Keep native schemes only for unchanged rows with intact generated rules."""
+		if not before or len(before.products) != len(before.get("linked_schemes") or []):
+			return {}
+		candidates = {}
+		current_rows = {row.name: row for row in self.products}
+		for old_row, link in zip(before.products, before.linked_schemes):
+			row = current_rows.get(old_row.name)
+			if row and _scheme_signature(self, row) == _scheme_signature(before, old_row):
+				candidates[row.name] = link.promotional_scheme
+		if not candidates:
+			return {}
+		names = list(set(candidates.values()))
+		intact = set(frappe.get_all("Promotional Scheme",
+			filters={"name": ["in", names], "disable": self.disabled or 0}, pluck="name"))
+		rules = set(frappe.get_all("Pricing Rule",
+			filters={"promotional_scheme": ["in", names]}, pluck="promotional_scheme"))
+		return {row: name for row, name in candidates.items() if name in intact and name in rules}
+
+
+def _scheme_signature(doc, row):
+	"""Only fields consumed by native scheme construction and scheduling."""
+	return (
+		tuple(doc.get(field) or "" for field in ("description", "company", "currency", "promotion_scope")),
+		tuple(flt(doc.get(field)) for field in ("disabled", "min_qty", "max_qty", "min_sales_value", "priority")),
+		tuple(str(getdate(doc.get(field))) if doc.get(field) else "" for field in ("active_from", "active_to")),
+		tuple(str(get_time(doc.get(field))) if doc.get(field) is not None and doc.get(field) != "" else ""
+			for field in ("active_from_time", "active_to_time")),
+		tuple(row.get(field) or "" for field in ("item", "item_group", "brand", "uom", "price_list")),
+		tuple(flt(row.get(field)) for field in ("qty", "max_qty", "promo_price", "promo_price_including_tax", "discount_percent")),
+	)
