@@ -1336,6 +1336,8 @@ after_sync.append("retail.patches.address_line_text.execute")
 after_sync.append("retail.patches.item_lookup_indexes.execute")
 after_migrate.append("retail.patches.item_lookup_indexes.execute")
 after_migrate.append("retail.document_print_layout.install")
+after_sync.append("retail.patches.employee_pos_cards.execute")
+after_migrate.append("retail.patches.employee_pos_cards.execute")
 page_js = {"print": "public/js/printing/numbered_documents.js"}
 
 # Compact Cashier Shift form with expanding notes.

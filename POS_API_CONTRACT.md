@@ -477,6 +477,12 @@ The three customer rows above are original local-site snapshots from `retail-tes
 
 Use `operators` for cashiers. Missing or false `privileges` means the action is not allowed. Use `printer_name` for the local printer. Empty bill-format values clear old values.
 
+Each `operators` row also includes `nfc` and `msr`, read from Employee → POS Settings → NFC and MSR.
+Both are strings (leading zeros are preserved); unset values are sent as `""` to clear cached values.
+For example: `"nfc": "0012345678", "msr": "0009876543"`.
+These keys accompany the existing login identity and `quick_pin_hash` / `quick_pin_salt` fields;
+the plain Quick PIN is not downloaded. Full and incremental operator downloads use the same keys.
+
 `modes_of_payment` includes the POS options `Credit Note`, `Voucher`, `Cancelled`,
 `Customer`, `Loyalty`, `Promotion Voucher`, and `Voucher Card` in every full or changes-only reply, alongside ERP payment modes.
 `Voucher` and `Promotion Voucher` are currently sent with `enabled: 0`; .NET must

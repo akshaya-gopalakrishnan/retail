@@ -74,3 +74,18 @@ class TestPOSPrivileges(unittest.TestCase):
 		for field in ("pos_login_enabled", "pos_login_user", "pos_login_id", "pos_quick_pin", "pos_operator_privilege", "pos_privileges_preview"):
 			self.assertTrue(start < names.index(field) < end, field)
 		self.assertLess(names.index("create_user_permission"), start)
+
+	def test_operator_card_values_and_incremental_clear(self):
+		employee = frappe.db.get_value("Employee", {}, "name")
+		if not employee:
+			self.skipTest("Requires an existing Employee")
+		frappe.db.set_value("Employee", employee, {"pos_nfc": "001234", "pos_msr": "000987"})
+		row = next(row for row in _operator_master_rows() if row.name == employee)
+		self.assertEqual(row.nfc, "001234")
+		self.assertEqual(row.msr, "000987")
+		self.assertNotIn("pos_nfc", row)
+		self.assertNotIn("pos_msr", row)
+		frappe.db.set_value("Employee", employee, {"pos_nfc": "", "pos_msr": None})
+		row = next(row for row in _operator_master_rows(modified_after="2001-01-01") if row.name == employee)
+		self.assertEqual(row.nfc, "")
+		self.assertEqual(row.msr, "")
