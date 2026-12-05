@@ -319,20 +319,62 @@
 	function preparePromoPriceFormatters(frm) {
 		const grid = frm.fields_dict.products?.grid;
 		if (!grid) return;
+		$(frm.wrapper).off("grid-row-render.promo-price-preview").on("grid-row-render.promo-price-preview", (event, row) => {
+			if (row.grid === grid) prepareInlinePromoPreviews(row);
+		});
+		for (const row of grid.grid_rows || []) prepareInlinePromoPreviews(row);
 		grid._promo_price_formatters ||= {};
 		let changed = false;
 		for (const fieldname of ["promo_price", "promo_price_including_tax"]) {
 			const formatter = grid._promo_price_formatters[fieldname] ||= (value, df, options, doc) =>
 				frappe.form.formatters.Currency(promoDisplayPrice(doc, fieldname, value), df, options, doc);
 			const df = frappe.meta.get_docfield("Promo Price Item", fieldname, frm.doc.name);
-			if (df) { changed ||= df.formatter !== formatter; df.formatter = formatter; }
-			if (grid.fields_map?.[fieldname]) grid.fields_map[fieldname].formatter = formatter;
+			const previewReadOnly = "eval:!!doc.discount_percent || !!doc.discount_amount";
+			if (df) {
+				changed ||= df.formatter !== formatter;
+				df.formatter = formatter;
+				df.read_only_depends_on = previewReadOnly;
+			}
+			if (grid.fields_map?.[fieldname]) {
+				grid.fields_map[fieldname].formatter = formatter;
+				grid.fields_map[fieldname].read_only_depends_on = previewReadOnly;
+			}
 			for (const row of grid.grid_rows || []) {
 				const rowDf = row.docfields?.find(field => field.fieldname === fieldname);
-				if (rowDf) { changed ||= rowDf.formatter !== formatter; rowDf.formatter = formatter; }
+				if (rowDf) {
+					changed ||= rowDf.formatter !== formatter;
+					rowDf.formatter = formatter;
+					rowDf.read_only_depends_on = previewReadOnly;
+				}
 			}
 		}
 		if (changed) grid.debounced_refresh();
+	}
+
+	function prepareInlinePromoPreviews(gridRow) {
+		if (gridRow._promo_preview_controls_ready) return;
+		gridRow._promo_preview_controls_ready = true;
+		const makeControl = gridRow.make_control;
+		gridRow.make_control = function (column) {
+			const result = makeControl.call(this, column);
+			prepareControl(column.field);
+			return result;
+		};
+		function prepareControl(control) {
+			const fieldname = control?.df.fieldname;
+			if (!["promo_price", "promo_price_including_tax"].includes(fieldname)
+				|| control._promo_preview_ready) return;
+			control._promo_preview_ready = true;
+			const setInput = control.set_input;
+			control.set_input = function (value) {
+				// Only change the rendered control. Persist the discount rule and leave
+				// fixed-price model fields empty, including while the row is active.
+				return setInput.call(this, promoDisplayPrice(gridRow.doc, fieldname, value));
+			};
+			control.df.read_only = flt(gridRow.doc.discount_percent) || flt(gridRow.doc.discount_amount) ? 1 : 0;
+			control.refresh();
+		}
+		for (const control of gridRow.on_grid_fields || []) prepareControl(control);
 	}
 
 	function refreshPromoMethodLocks(frm) {
