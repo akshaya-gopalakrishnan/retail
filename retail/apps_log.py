@@ -133,6 +133,12 @@ def install():
     frappe.reload_doc('retail_app', 'doctype', 'apps_log', force=True)
     root = Path(frappe.get_app_path('retail')) / 'retail_app' / 'workspace'
     data = json.loads((root / 'apps_logs' / 'apps_logs.json').read_text())
+    # Exported audit fields and document codes belong to the source site. In
+    # particular, copying `modified` makes native optimistic locking reject an
+    # otherwise current Workspace on the first migration after installation.
+    source_metadata = {'creation', 'modified', 'modified_by', 'owner', 'docstatus', 'idx',
+        'custom_document_code', 'custom_display_name'}
+    data = {key: value for key, value in data.items() if key not in source_metadata}
     if frappe.db.exists('Workspace', 'Apps Logs'):
         doc = frappe.get_doc('Workspace', 'Apps Logs')
         doc.update({key: value for key, value in data.items() if key not in {'doctype', 'name', 'owner'}})
