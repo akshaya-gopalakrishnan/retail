@@ -14,6 +14,58 @@ class TestAppsLog(TestCase):
         stamp.start()
         self.addCleanup(stamp.stop)
 
+    def test_repeated_install_preserves_workspace_identity_and_native_timestamp_check(self):
+        from frappe.model.document import Document
+
+        live_stamp = '2026-12-16 11:59:09.521200'
+        workspace = frappe._dict(doctype='Workspace', name='Apps Logs', modified=live_stamp,
+            creation='2026-12-16 11:58:00', owner='site-owner@example.com',
+            modified_by='site-editor@example.com', custom_document_code='LOCAL-WORKSPACE',
+            custom_display_name='Local identity', docstatus=0, idx=7,
+            meta=frappe._dict(issingle=False))
+        workspace.load_doc_before_save = Mock()
+        workspace.check_docstatus_transition = Mock()
+
+        def save(**kwargs):
+            workspace._original_modified = workspace.modified
+            workspace._doc_before_save = frappe._dict(modified=live_stamp, docstatus=0)
+            Document.check_if_latest(workspace)
+            self.assertEqual(workspace.creation, '2026-12-16 11:58:00')
+            self.assertEqual(workspace.owner, 'site-owner@example.com')
+            self.assertEqual(workspace.modified_by, 'site-editor@example.com')
+            self.assertEqual(workspace.custom_document_code, 'LOCAL-WORKSPACE')
+            self.assertEqual(workspace.custom_display_name, 'Local identity')
+            self.assertEqual((workspace.docstatus, workspace.idx), (0, 7))
+
+        workspace.save = Mock(side_effect=save)
+        db = Mock()
+        db.exists.side_effect = lambda dt, name: name == 'Apps Logs'
+        db.get_value.return_value = None
+        with patch.object(frappe, 'db', db), patch.object(frappe, 'reload_doc'), \
+                patch.object(frappe, 'get_doc', return_value=workspace), \
+                patch.object(frappe, 'clear_cache'), \
+                patch('frappe.model.document._', side_effect=lambda message: message), \
+                patch.object(frappe, 'msgprint', side_effect=frappe.TimestampMismatchError):
+            log.install()
+            log.install()
+        self.assertEqual(workspace.save.call_count, 2)
+        self.assertEqual(workspace.title, 'Apps Logs')
+        self.assertEqual(workspace.shortcuts[0]['link_to'], 'Apps Log')
+
+    def test_new_workspace_uses_target_site_audit_fields_and_codes(self):
+        db = Mock()
+        db.exists.return_value = False
+        db.get_value.return_value = None
+        with patch.object(frappe, 'db', db), patch.object(frappe, 'reload_doc'), \
+                patch.object(frappe, 'get_doc') as get_doc, patch.object(frappe, 'clear_cache'):
+            log.install()
+        data = get_doc.call_args.args[0]
+        self.assertEqual((data['doctype'], data['name']), ('Workspace', 'Apps Logs'))
+        for field in ('creation', 'modified', 'modified_by', 'owner', 'docstatus', 'idx',
+                'custom_document_code', 'custom_display_name'):
+            self.assertNotIn(field, data)
+        get_doc.return_value.insert.assert_called_once_with(ignore_permissions=True)
+
     def record(self, method, incoming, result, code=200, verb='POST', headers=None, user='app@example.com'):
         request = Request(EnvironBuilder(path='/api/method/' + method, method=verb,
             json=incoming if verb == 'POST' else None, query_string=incoming if verb == 'GET' else None,
