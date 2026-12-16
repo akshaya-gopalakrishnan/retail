@@ -12,6 +12,7 @@
     const OPEN_SIDEBAR_STORAGE_KEY = 'retail_open_sidebar_groups_v1';
     const OPEN_WORK_TTL_MS = 12 * 60 * 60 * 1000;
     const ICON_MAP = {
+        'apps logs': { icon: 'fa fa-list-alt', cls: 'color-settings' },
         'van sales sync logs': { icon: 'fa fa-refresh', cls: 'color-sales' },
         'sales order api logs': { icon: 'fa fa-list-alt', cls: 'color-sales' },
         'restaurant': { icon: 'fa fa-cutlery', cls: 'color-sales' },
@@ -292,6 +293,7 @@
         'Payment Entry': 'Accounts',
         'Sales Taxes and Charges Template': 'Accounts',
         'Journal Entry': 'Accounts',
+        'Apps Log': 'Settings',
         'Company': 'Settings',
         'User': 'Settings',
         'Employee': 'Settings',
@@ -304,6 +306,7 @@
         'Van Session': 'Van Sales'
     };
     const DOCTYPE_TO_CHILD = {
+        'Apps Log': 'Apps Logs',
         'Voucher Card Batch': 'Promotions Voucher Card Batch Link',
         'Voucher Card Transaction': 'Promotions Voucher Card Batch Link',
         'Loyalty Program': 'Promotions Loyalty Program Link',
@@ -486,6 +489,7 @@
         'User List': 'Settings',
         'Employee List': 'Settings',
         'Branding': 'Settings',
+        'Apps Logs': 'Settings',
         'System Rules': 'Settings',
         'Van Fleet': 'Van Sales',
         'Fleet': 'Van Sales',
@@ -689,6 +693,7 @@
         'Settings': 'Setup',
         'Business Profile': 'Setup',
         'Branding': 'Setup',
+        'Apps Logs': 'Setup',
         'System Rules': 'Setup',
         'User List': 'Setup',
         'Employee List': 'HR',
@@ -3398,6 +3403,9 @@
             }
             if (vanDoctypes.has(entry.doctype)) {
                 entry = { ...entry, workspace: 'Van Sales' };
+            }
+            if (entry.doctype === 'Apps Log') {
+                entry = { ...entry, workspace: 'Settings' };
             }
             if (entry.doctype === 'Product Conversion') {
                 entry = { ...entry, workspace: 'Items' };

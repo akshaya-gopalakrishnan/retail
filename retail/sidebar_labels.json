@@ -34,5 +34,6 @@
   "Restaurant Tables Link": "Tables",
   "Product Conversion Link": "Product Conversion",
   "Van Sales Sync Logs": "Van Sales Sync Logs",
-  "Sales Order API Logs": "Sales Order Sync Logs"
+  "Sales Order API Logs": "Sales Order Sync Logs",
+  "Apps Logs": "Apps Logs"
 }

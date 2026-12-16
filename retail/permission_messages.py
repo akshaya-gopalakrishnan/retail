@@ -96,6 +96,19 @@ def after_request(response, request):
     )
     if not is_permission_error or is_super_admin():
         return
+    # Keep the original business validation in the private Van sync audit before
+    # replacing permission details in the public response.
+    from retail.van_sales_sync_log import is_van_method
+    method = frappe.form_dict.get("cmd") or request.path.replace("/api/v1/", "/api/", 1).removeprefix("/api/method/")
+    from retail.apps_log import is_app_request
+    if is_app_request(request, method):
+        from retail.sales_order_api_log import response_issue, sanitize_payload
+        frappe.flags.retail_app_original_permission_reason = response_issue(
+            sanitize_payload(payload), response.status_code)
+    if is_van_method(method):
+        from retail.sales_order_api_log import response_issue, sanitize_payload
+        frappe.flags.retail_van_original_permission_reason = response_issue(
+            sanitize_payload(payload), response.status_code)
     if company_administrator_can_help(request):
         message = _("You do not have permission to perform this action. Please contact your company administrator.")
     else:

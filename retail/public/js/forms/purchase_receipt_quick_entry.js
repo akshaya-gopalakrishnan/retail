@@ -108,8 +108,7 @@
 			if (key === "q") open(frm);
 			else if (key === "a") grid?.wrapper.find(".grid-add-row:visible").first().trigger("click");
 			else if (key === "i") {
-				open(frm);
-				frm.__quick_receipt.dialog.get_field("item").set_focus();
+				open(frm).then(() => (frm.__quick_receipt.itemPanel?.search || frm.__quick_receipt.dialog.get_field("item")).set_focus());
 			} else frm.fields_dict[fields[key]]?.set_focus();
 		});
 	}
@@ -143,6 +142,7 @@
 		},
 	});
 	function focusPurchaseRow(frm, cdt, cdn) {
+		if (frm.__pi_item_panel) return;
 		// A scanner wedge types into whichever input has focus. Leave the cursor
 		// on the barcode field until that scan has finished refreshing the row.
 		if (!editable(frm) || window.cur_frm !== frm || $(".modal:visible").length || frm.__retail_purchase_scan_active) return;
@@ -187,11 +187,17 @@
 		}, true);
 	}
 
-	function open(frm) {
+	async function open(frm) {
 		if (frm.__quick_receipt?.dialog.$wrapper.is(":visible")) return;
+		const panel = frm.__pi_item_panel;
+		if (panel) { await panel.queue; if (!panel.draft) await panel.applyEdits(); }
 		frm.__quick_receipt?.dialog.$wrapper.remove();
 		const entry = new QuickReceipt(frm);
 		frm.__quick_receipt = entry;
+		if (panel?.draft && entry.itemPanel) {
+			entry.itemPanel.draft = panel.draft; entry.itemPanel.dirtyFields = new Set(panel.dirtyFields);
+			panel.clear(); entry.itemPanel.sync(true);
+		}
 		entry.dialog.show();
 		entry.render();
 		entry.enqueue(async () => { if (await entry.loadItems()) entry.render(); });
@@ -254,6 +260,7 @@
 					] : []),
 					{fieldtype: "Section Break"},
 					{fieldname: "keyboard_help", fieldtype: "HTML", options: `<div class="text-muted small">${esc(shortcutHelp())}</div>`},
+					{fieldname: "item_panel", fieldtype: "HTML"},
 					{fieldname: "items_html", fieldtype: "HTML"},
 					{fieldname: "totals", fieldtype: "HTML"},
 					{fieldname: "status", fieldtype: "HTML"},
@@ -261,6 +268,21 @@
 				primary_action_label: __("Save"), primary_action: () => this.save(false),
 				secondary_action_label: __("Submit + New"), secondary_action: () => this.save(true),
 			});
+			if (window.retail?.PurchaseInvoiceItemPanel) {
+				this.itemPanel = new window.retail.PurchaseInvoiceItemPanel(frm, this.dialog.get_field("item_panel").$wrapper, () => this.render());
+				this.itemPanel.scanField = this.dialog.get_field("scan");
+				for (const field of Object.values(this.dialog.fields_dict)) {
+					if (field.$input?.[0]) field.set_focus = () => field.$input[0].focus({preventScroll: true});
+				}
+				this.dialog.onhide = () => this.itemPanel.run(async () => {
+					await this.itemPanel.flushFocused();
+					if (this.itemPanel.draft && frm.__pi_item_panel) {
+						frm.__pi_item_panel.draft = this.itemPanel.draft;
+						frm.__pi_item_panel.dirtyFields = new Set(this.itemPanel.dirtyFields);
+						this.itemPanel.clear(); frm.__pi_item_panel.sync(true);
+					} else { await this.itemPanel.applyEdits(); frm.__pi_item_panel?.sync(); }
+				});
+			}
 			const modal = this.dialog.$wrapper[0];
 			const ownsKeyboard = () => editable(this.frm) && frappe.ui.open_dialogs?.slice(-1)[0] === this.dialog;
 			// FieldGroup's text-input keypress handler otherwise invokes Save.
@@ -292,7 +314,7 @@
 					!input.disabled && !input.readOnly && !["hidden", "button", "submit"].includes(input.type) &&
 					input.tabIndex !== -1 && input.getClientRects().length);
 				const next = fields[fields.indexOf(event.target) + 1];
-				if (next) next.focus();
+				if (next) next.focus({preventScroll: Boolean(this.itemPanel)});
 			}, true);
 			this.dialog.$wrapper.find(".modal-dialog").css({width: "96vw", maxWidth: "1600px"});
 			bindItemRowEnter(this.dialog.get_field("items_html").$wrapper[0], "tbody tr", () =>
@@ -307,6 +329,10 @@
 			add.$input.css({flex: "0 0 auto", margin: 0, border: "2px solid var(--border-color)"}).appendTo(itemInput);
 			bindSupplierTab(this.dialog.get_field("supplier"), () => this.supplierFromTab());
 			const search = this.dialog.get_field("item");
+			if (this.itemPanel) {
+				search.$wrapper.closest(".form-column").hide();
+				this.dialog.get_field("add").$wrapper.closest(".form-column").hide();
+			}
 			search.$input[0].addEventListener("keydown", event => {
 				if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.isComposing) return;
 				if (!["Enter", "Tab"].includes(event.key)) return;
@@ -345,7 +371,11 @@
 				if (!key || !editable(this.frm) || frappe.ui.open_dialogs?.slice(-1)[0] !== this.dialog) return;
 				event.preventDefault();
 				event.stopImmediatePropagation();
-				if (key === "a") {
+				if (this.itemPanel && key === "a") {
+					this.itemPanel.run(() => this.itemPanel.apply());
+				} else if (this.itemPanel && key === "i") {
+					this.itemPanel.search.set_focus();
+				} else if (key === "a") {
 					if (this.dialog.get_value("item")) this.dialog.get_field("add").$input.trigger("click");
 					else this.dialog.get_field("item").set_focus();
 				} else if (key !== "q") {
@@ -409,6 +439,11 @@
 			await this.dialog.set_value("find", "");
 			this.packingChoice = null;
 			await new Promise(resolve => frappe.after_ajax(resolve));
+			if (this.itemPanel) {
+				this.itemPanel.name = row.name; this.itemPanel.sync(true);
+				if (scan.keepScan) this.focusScan(); else this.itemPanel.controls.qty?.set_focus();
+				return;
+			}
 			const element = this.rows.get(row.name)?.element;
 			element?.addClass("table-success");
 			element?.[0].scrollIntoView({block: "nearest"});
@@ -420,6 +455,7 @@
 		}
 
 		focusScan() {
+			if (this.itemPanel) { this.itemPanel.focusScan(); return; }
 			const field = this.dialog?.get_field("scan");
 			field?.set_focus?.();
 			setTimeout(() => field?.set_focus?.(), 0);
@@ -435,6 +471,7 @@
 			// Clear synchronously so Enter followed by change cannot scan twice.
 			field.set_input("");
 			this.focusScan();
+			if (this.itemPanel) return this.itemPanel.run(() => this.itemPanel.add({search_value: barcode, barcode}, true));
 			return this.enqueue(async () => {
 				if (!this.required()) {
 					if (!field.$input.val()) field.set_input(barcode);
@@ -495,6 +532,8 @@
 		}
 
 		lookup(request) {
+			const prepared = this.frm.__retail_active_pi_panel?.lookup(request);
+			if (prepared) return prepared;
 			if (!this.lookups || this.frm.__quick_receipt !== this || !this.dialog.$wrapper.is(":visible")) {
 				return frappe.call(request);
 			}
@@ -627,6 +666,7 @@
 		}
 
 		async add(scan) {
+			if (this.itemPanel) return this.itemPanel.run(() => this.itemPanel.add(scan, Boolean(scan.keepScan)));
 			if (!this.required()) return;
 			if (this.useFastFill()) {
 				const result = await window.retail.purchaseLine.fill(this.frm, scan);
@@ -926,6 +966,7 @@
 		}
 
 		sync() {
+			this.itemPanel?.sync();
 			this.syncing = true;
 			try {
 				for (const {controls, row} of this.rows.values()) {
@@ -979,6 +1020,7 @@
 			try {
 				const focused = this.dialog.$wrapper.find("input:focus, textarea:focus, select:focus")[0];
 				const controls = [...Object.values(this.dialog.fields_dict),
+					...Object.values(this.itemPanel?.controls || {}),
 					...[...this.rows.values()].flatMap(({controls}) => Object.values(controls))];
 				const active = controls.find(control => control.$input?.[0] === focused);
 				if (active?.parse_validate_and_set_in_model && active.df.fieldname !== "scan") {
@@ -1001,6 +1043,8 @@
 					return;
 				}
 				await this.settle();
+				await this.itemPanel?.queue;
+				if (this.itemPanel) await this.itemPanel.apply();
 				if (this.frm.is_dirty() || this.frm.is_new()) await this.frm.save("Save", null, null, () => {});
 				if (this.frm.doc.docstatus !== 0 || this.frm.is_dirty()) return;
 				// Saving a new document changes its route and can close the modal.

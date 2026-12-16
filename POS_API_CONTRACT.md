@@ -108,6 +108,8 @@ Audit timestamps use the ERP site's configured timezone, as with the other POS A
 
 Add `modified_after=2026-09-30%2009:00:00` for changes since the last saved `server_time`. Save the time only after saving the whole reply. Empty lists below are examples.
 
+`uoms` appears immediately after `items` in both general and counter-specific master responses. It contains UOM master records, including disabled units, with `name`, `uom_name`, `enabled`, `must_be_whole_number`, and `modified`. The optional `modified_after` filters UOM changes independently of Item changes. Download once without a cursor to initialize the UOM cache.
+
 Request body: none; use the URL values above.
 
 Response example:
@@ -166,6 +168,15 @@ Response example:
         "current_stock": 2,
         "disabled": 0,
         "packings": []
+      }
+    ],
+    "uoms": [
+      {
+        "name": "Nos",
+        "uom_name": "Nos",
+        "enabled": 1,
+        "must_be_whole_number": 1,
+        "modified": "2026-12-15 10:00:00"
       }
     ],
     "item_barcodes": [],
@@ -468,7 +479,12 @@ Response example:
         "is_settlement": 1
       }
     ],
-    "counters": []
+    "counters": [],
+    "stock_entry_types": [
+      {"name": "Material Receipt", "purpose": "Material Receipt"},
+      {"name": "Material Transfer", "purpose": "Material Transfer"}
+    ],
+    "stock_reconciliation_purposes": ["Opening Stock", "Stock Reconciliation"]
   }
 }
 ```
@@ -6326,3 +6342,92 @@ GET /api/method/retail.api.pos_sync.get_pos_master_data
 GET /api/method/retail.api.pos_sync.get_pos_master_data?branch=Business%20Demo%20Branch
 GET /api/method/retail.api.pos_sync.get_pos_master_data?branch=Business%20Demo%20Branch&counter_code=COUNTER-1
 ```
+
+### Purchase warehouse and item-wise batch masters
+
+The existing `get_pos_master_data` response now also includes `warehouses` and `batches`, both with and without branch/counter context. Authentication and counter validation are unchanged. These arrays use the same site-wide master export scope as suppliers. They do not alter POS stock routing or grant purchase/stock posting permissions.
+
+```http
+GET https://<erp-domain>/api/method/retail.api.pos_sync.get_pos_master_data
+Authorization: token <api_key>:<api_secret>
+Accept: application/json
+```
+
+Additive response fragment (other existing response fields remain present; sample IDs):
+
+```json
+{
+  "message": {
+    "warehouses": [
+      {
+        "name": "Stores - EC",
+        "warehouse_name": "Stores",
+        "company": "Example Company",
+        "parent_warehouse": "All Warehouses - EC",
+        "is_group": 0,
+        "disabled": 0,
+        "modified": "2026-12-11 10:00:00"
+      }
+    ],
+    "batches": [
+      {
+        "name": "BATCH-0001",
+        "batch_id": "BATCH-0001",
+        "item_code": "ITEM-001",
+        "item_name": "Existing Sample Item",
+        "stock_uom": "Nos",
+        "manufacturing_date": "2026-11-28",
+        "expiry_date": "2027-11-28",
+        "supplier": "S-6",
+        "disabled": 0,
+        "modified": "2026-12-11 10:00:00"
+      }
+    ]
+  }
+}
+```
+
+`warehouses` fields: `name` (ERP Warehouse ID), `warehouse_name`, `company`, `parent_warehouse`, `is_group`, `disabled`, `modified`. Cache all records, but offer only rows matching the invoice company, with `is_group = 0` and `disabled = 0`. Use the selected `name` in invoice `set_warehouse` and/or row `warehouse`.
+
+`batches` fields: `name` (ERP Batch ID), `batch_id`, `item_code` (Batch's existing Item link), `item_name`, `stock_uom`, `manufacturing_date`, `expiry_date`, `supplier`, `disabled`, `modified`. Dates/supplier can be blank or null. Return actual stored dates; do not derive expiry from Item shelf life.
+
+App dropdown flow:
+
+1. Download/cache masters. Index batches by `item_code`.
+2. Select the invoice company, then a selectable warehouse for that company.
+3. Select an existing Item. If its `has_batch_no` is false, leave `batch_no` empty.
+4. If batch tracking is enabled, show batches with `batch.item_code == selected_item_code` and `disabled = 0`. Hide expired batches (`expiry_date` earlier than invoice `posting_date`); retain batches with no expiry date. Clear the selected batch whenever the item changes.
+5. Save the selected batch's `name` in the PI row. Do not send the entire batch object:
+
+```json
+{
+  "item_code": "ITEM-001",
+  "warehouse": "Stores - EC",
+  "batch_no": "BATCH-0001",
+  "use_serial_batch_fields": 1,
+  "qty": 10,
+  "rate": 25
+}
+```
+
+For example, .NET can populate the dropdown from its local master cache:
+
+```csharp
+var itemBatches = batches.Where(b =>
+    b.ItemCode == selectedItemCode && b.Disabled == 0 &&
+    (!b.ExpiryDate.HasValue || b.ExpiryDate.Value.Date >= postingDate.Date));
+```
+
+A Batch belongs to one Item. It is not a warehouse master association. These rows contain no warehouse-specific stock balance, and are not filtered by positive stock, supplier, selected counter warehouse or expiry: purchases can receive into an existing batch with zero current stock. `stock_uom` describes units, not availability. Use the warehouse/item filters above for selection; normal ERP validation remains authoritative.
+
+Both arrays include disabled records (and warehouse groups) for cache maintenance. `modified_after` filters each master independently, so changing a Batch does not require modifying its Item for the batch update to download. Upsert by `name`; do not replace the entire local cache with an incremental response. On a full download, replace these arrays, including empty arrays, to remove deleted records. Download once without `modified_after` when adopting these new fields and periodically for deletion reconciliation.
+
+No matching batch means no existing selectable batch: create it in ERP, refresh masters, then select it. This endpoint does not create batches or supplier/item masters. The Purchase Invoice API still saves drafts only.
+
+Verification: five focused master-envelope/query tests passed. Read-only checks on `retail-test.localhost` returned 19 warehouses and 22 batches, verified Batch-to-Item links and incremental filtering. The public ngrok HTTP response has not been verified.
+
+### Stock transaction choices in master data
+
+`get_pos_master_data` includes `stock_entry_types` and `stock_reconciliation_purposes` immediately after `counters`, with or without branch/counter context. Both are complete replacement lists on every download, including when `modified_after` is supplied.
+
+`stock_entry_types` contains all actual Stock Entry Type records, including custom types, as `{ "name": "Damage", "purpose": "Material Issue" }` (illustrative). Display `name` and submit the selected value as `stock_entry_type`. `stock_reconciliation_purposes` contains the nonblank options from the site metadata for Stock Reconciliation Purpose; display and submit the selected string as `purpose`. Existing posting permissions and server validation still apply.

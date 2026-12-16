@@ -45,6 +45,16 @@
 			const native = legacy[this.doctype];
 			saved = Array.isArray(native) && native.length ? native : defaults;
 		}
+		if (this.frm.doctype === "Stock Reconciliation" && this.df.fieldname === "items"
+			&& (!Array.isArray(saved) || !saved.length)) {
+			// Ship the stock-take layout without replacing personal column settings.
+			const barcode = this.fields_map.custom_item_barcode ? "custom_item_barcode" : "barcode";
+			saved = ["item_code", "item_name", barcode, "warehouse", "current_qty",
+				"valuation_rate", "amount", "qty", "quantity_difference", "current_amount",
+				"amount_difference", "stock_uom", "use_serial_batch_fields", "serial_no",
+				"batch_no", "add_serial_batch_bundle", "serial_and_batch_bundle"]
+				.map(fieldname => ({fieldname, columns: 2}));
+		}
 		this.user_defined_columns = (Array.isArray(saved) ? saved : []).flatMap((entry) => {
 			const df = this.fields_map[entry.fieldname];
 			return df ? [{ ...df, columns: entry.columns, width_px: entry.width_px, in_list_view: 1 }] : [];

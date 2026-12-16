@@ -287,20 +287,32 @@ def report_rows(filters):
             fields=['name', 'posting_date', 'posting_time', 'company', 'currency', 'pos_branch', 'pos_counter',
                     'pos_cashier', 'pos_cashier_employee', 'is_return', AUDIT_FIELD, 'custom_pos_completed_payload'], order_by='posting_date, name',
             limit_start=start, limit_page_length=500)
+        from retail.retail_app.report.profitability import iter_report_invoices
+        # Permission selection above remains authoritative; keep only one page
+        # of transient calculation documents and preserve all saved evidence.
+        needed = []
+        for invoice in invoices:
+            audit = json.loads(invoice.get(AUDIT_FIELD) or '{}')
+            payload = json.loads(invoice.get('custom_pos_completed_payload') or '{}')
+            if (any(a.get('promotion') and a.get('item_row') for a in audit.get('applications', []))
+                    or (not audit.get('reported') and any('applied_promotions' in item
+                        for item in payload.get('items') or []))):
+                needed.append(invoice.name)
+        documents = {doc.name: doc for doc in iter_report_invoices('POS Invoice', needed)}
         for invoice in invoices:
             audit = json.loads(invoice.pop(AUDIT_FIELD) or '{}')
             payload = json.loads(invoice.pop('custom_pos_completed_payload') or '{}')
             # Older receipts already retain the original nested evidence. Read
             # it without rewriting submitted documents or inventing evidence.
             if not audit.get('reported') and any('applied_promotions' in item for item in payload.get('items') or []):
-                doc = frappe.get_doc('POS Invoice', invoice.name)
+                doc = documents[invoice.name]
                 capture(doc)
                 audit = json.loads(doc.get(AUDIT_FIELD) or '{}')
             applications = audit.get('applications', [])
             # Use the saved sale description, including its actual packing, before master names.
             item_names = {}
             if any(a.get('promotion') and a.get('item_row') for a in applications):
-                saved = frappe.get_doc('POS Invoice', invoice.name)
+                saved = documents[invoice.name]
                 item_names = {line.idx: line.item_name for line in saved.items}
             for application in applications:
                 # Sales reports contain attributed promotions, not placeholder invoice rows.

@@ -559,6 +559,18 @@ test('Sales Invoice restores UOM directly after barcode in a saved layout',()=>{
  assert.equal(f.grid.visible_columns.find(([df])=>df.fieldname==='qty')[0].columns,3);
 });
 
+test('Stock Reconciliation defaults show the stock-take columns in order',()=>{
+ const f=fixture();
+ const meta=JSON.parse(fs.readFileSync(path.join(__dirname,'../../../erpnext/erpnext/stock/doctype/stock_reconciliation_item/stock_reconciliation_item.json')));
+ f.frm.doctype='Stock Reconciliation';
+ f.grid.docfields=meta.fields.map(df=>({...df}));
+ f.grid.fields_map=Object.fromEntries(f.grid.docfields.map(df=>[df.fieldname,df]));
+ f.grid.fields_map.custom_item_barcode={fieldname:'custom_item_barcode',fieldtype:'Data',in_list_view:1,columns:2};
+ f.handlers['Stock Reconciliation'].refresh(f.frm);
+ assert.deepEqual(names(f.grid),['item_code','item_name','custom_item_barcode','warehouse','current_qty','valuation_rate','amount','qty','quantity_difference','current_amount','amount_difference','stock_uom','use_serial_batch_fields','serial_no','batch_no','add_serial_batch_bundle','serial_and_batch_bundle']);
+ assert.equal(f.grid.fields_map.current_qty.read_only,1);
+});
+
 test('Stock Reconciliation exposes native tracking controls while preserving saved columns',()=>{
  const settings={RetailScrollableGrid:{items:[{fieldname:'item_code',columns:2,width_px:101},{fieldname:'item_name',columns:2},{fieldname:'stock_uom',columns:1},{fieldname:'qty',columns:1,width_px:142}]}};
  const f=fixture(settings);const before=JSON.stringify(settings);

@@ -1,7 +1,8 @@
 """Durable POS acceptance and recoverable native accounting allocations.
 
 These records audit terminal facts; GL/Payment Ledger remain the financial ledger.
-No helper commits. Receipt, acceptance and every successful effect commit together.
+Posting helpers never commit. Standalone recovery commits each complete bill;
+receipt, acceptance and every successful effect for that bill commit together.
 """
 import json
 import math
@@ -455,8 +456,27 @@ def recovery_context():
         frappe.flags.pos_settlement_recovery = previous
 
 
+@contextmanager
+def _recovery_bill_transaction():
+    """Release shared numbering/branch locks before recovering the next bill."""
+    try:
+        yield
+    except BaseException:
+        frappe.db.rollback()
+        raise
+    else:
+        try:
+            frappe.db.commit()
+        except BaseException:
+            frappe.db.rollback()
+            raise
+
+
 def recover(limit=100):
     """Safe repeated scheduler/after-commit processing, including reversed arrivals."""
+    if getattr(frappe.local, "request", None):
+        raise RuntimeError("POS recovery owns its transactions; run it as a standalone job.")
+    print("POS recovery: per-bill transactions v1", flush=True)
     from retail.api import pos_sync as api
     names = frappe.get_all("POS Accepted Transaction", filters={"status": ["not in", ["Reconciled", "Cancelled"]]},
                           fields=["name", "branch", "customer"], order_by="modified asc", limit_page_length=int(limit))
@@ -464,28 +484,29 @@ def recover(limit=100):
         # Two passes let a later-created original resolve earlier returns/redemptions.
         for _ in range(2):
             for pending in names:
-                frappe.db.get_value("Branch", pending.branch, "name", for_update=True)
-                frappe.db.get_value("Customer", pending.customer, "name", for_update=True)
-                transaction = frappe.get_doc("POS Accepted Transaction", pending.name, for_update=True)
-                frappe.db.savepoint("pos_recovery_transaction")
-                try:
-                    if transaction.status in ("Reconciled", "Cancelled"):
-                        continue
-                    if transaction.pos_invoice:
-                        resolve_transaction(transaction)
-                        refresh_day(transaction)
-                        continue
-                    from retail.pos_admin_recovery import effective_payload
-                    payload = effective_payload(transaction)
-                    endpoint = api.create_pos_return_invoice if transaction.sync_type == "Return" else api.create_pos_invoice
-                    post(transaction, lambda: endpoint(payload))
-                except Exception as exc:
-                    frappe.db.rollback(save_point="pos_recovery_transaction")
-                    transaction.reload()
-                    transaction.status = "Reconciliation Exception"
-                    frappe.db.set_value(transaction.doctype, transaction.name, {
-                        "status": transaction.status, "exception_reason": str(exc)})
-                    audit(transaction, f"Recovery attempt requires review: {exc}", "Technical Error")
+                with _recovery_bill_transaction():
+                    frappe.db.get_value("Branch", pending.branch, "name", for_update=True)
+                    frappe.db.get_value("Customer", pending.customer, "name", for_update=True)
+                    transaction = frappe.get_doc("POS Accepted Transaction", pending.name, for_update=True)
+                    frappe.db.savepoint("pos_recovery_transaction")
+                    try:
+                        if transaction.status in ("Reconciled", "Cancelled"):
+                            continue
+                        if transaction.pos_invoice:
+                            resolve_transaction(transaction)
+                            refresh_day(transaction)
+                            continue
+                        from retail.pos_admin_recovery import effective_payload
+                        payload = effective_payload(transaction)
+                        endpoint = api.create_pos_return_invoice if transaction.sync_type == "Return" else api.create_pos_invoice
+                        post(transaction, lambda: endpoint(payload))
+                    except Exception as exc:
+                        frappe.db.rollback(save_point="pos_recovery_transaction")
+                        transaction.reload()
+                        transaction.status = "Reconciliation Exception"
+                        frappe.db.set_value(transaction.doctype, transaction.name, {
+                            "status": transaction.status, "exception_reason": str(exc)})
+                        audit(transaction, f"Recovery attempt requires review: {exc}", "Technical Error")
     return {"processed": len(names)}
 
 
@@ -600,16 +621,41 @@ def add_report_summaries(rows):
         report.run({"account_type": "Receivable", "naming_by": ["Selling Settings", "cust_master_name"]})
         balances = {name: flt(report.total_row_map.get(name, {}).get("outstanding")) for name in customers}
     seen_customers = set()
+    # Batch bill settlement reads; preserve native selection for duplicate links.
+    invoice_names = sorted({row.get("invoice_no") for row in rows if row.get("invoice_no")})
+    transactions = {}
+    for start in range(0, len(invoice_names), 500):
+        for transaction in frappe.get_all("POS Accepted Transaction",
+                filters={"pos_invoice": ["in", invoice_names[start:start + 500]]},
+                fields=["name", "pos_invoice"], limit_page_length=0):
+            transactions.setdefault(transaction.pos_invoice, []).append(transaction)
+    selected = {}
+    for invoice, matches in transactions.items():
+        if len(matches) == 1:
+            selected[invoice] = matches[0].name
+        else:
+            transaction = frappe.db.get_value("POS Accepted Transaction", {"pos_invoice": invoice},
+                ["name", "sales_invoice"], as_dict=True)
+            if transaction:
+                selected[invoice] = transaction.name
+    allocations = {}
+    transaction_names = sorted(set(selected.values()))
+    for start in range(0, len(transaction_names), 500):
+        for allocation in frappe.get_all("POS Settlement Allocation",
+                filters={"transaction": ["in", transaction_names[start:start + 500]]},
+                fields=["transaction", "settlement_type", "requested_amount", "applied_amount",
+                    "unresolved_amount", "status"], order_by="modified desc", limit_page_length=0):
+            allocations.setdefault(allocation.transaction, []).append(allocation)
+    empty_values = dict.fromkeys([c["fieldname"] for c in report_columns()], 0.0)
     for row in rows:
         name = row.get("invoice_no")
-        row.update(dict.fromkeys([c["fieldname"] for c in report_columns()], 0.0))
+        row.update(empty_values)
         if not name or name in seen:
             continue
         seen.add(name)
-        transaction = frappe.db.get_value("POS Accepted Transaction", {"pos_invoice": name},
-            ["name", "sales_invoice"], as_dict=True)
+        transaction = selected.get(name)
         if transaction:
-            row.update(summary({"transaction": transaction.name}))
+            row.update(_summarize_allocations(allocations.get(transaction, [])))
         customer = row.get("customer")
         if customer and customer not in seen_customers:
             # Current net native position, attached once per customer in this report.

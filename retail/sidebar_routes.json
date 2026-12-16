@@ -745,5 +745,9 @@
   "Sales Order API Log": [
     "List",
     "Sales Order API Log"
+  ],
+  "Apps Logs": [
+    "List",
+    "Apps Log"
   ]
 }

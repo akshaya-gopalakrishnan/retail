@@ -88,7 +88,7 @@
 			if (!["Enter", "Tab"].includes(event.key)) return;
 			if (!awesome.opened) {
 				const row = control.doc;
-				const incomplete = ["Purchase Invoice Item", "Purchase Receipt Item"].includes(row?.doctype)
+				const incomplete = ["Purchase Invoice Item", "Purchase Receipt Item", "Purchase Order Item"].includes(row?.doctype)
 					&& row.item_code && (!row.item_name || !row.uom);
 				const retry = control.__retail_failed_packing_choice || (incomplete ? {
 					item_code: row.item_code, uom: row.uom,
@@ -414,7 +414,7 @@
 	}
 
 
-	const purchaseParents = ["Purchase Receipt", "Purchase Invoice"];
+	const purchaseParents = ["Purchase Receipt", "Purchase Invoice", "Purchase Order"];
 	const detailSkip = new Set(["name", "idx", "doctype", "parent", "parentfield", "parenttype", "owner", "creation", "modified", "docstatus"]);
 
 	function lineEligible(frm) {
@@ -562,11 +562,14 @@
 		return row;
 	}
 
-	function applyLine(frm, row, scan) {
+	const preparedLineReady = new WeakMap();
+	function applyLine(frm, row, scan, preview = false) {
 		const details = scan.details || {};
+		const schedule = frm.doc.doctype === "Purchase Order" ? row.schedule_date : null;
 		for (const [key, value] of Object.entries(details)) {
 			if (!detailSkip.has(key) && value != null) row[key] = value;
 		}
+		if (schedule) row.schedule_date = schedule;
 		row.item_code = scan.item_code;
 		row.uom = details.uom || scan.uom || row.uom;
 		row.qty = flt(scan.qty || row.qty) || 1;
@@ -591,17 +594,21 @@
 		if (barcode) {
 			row.barcode = barcode;
 			row.custom_item_barcode = barcode;
-			rememberBarcode(frm, barcode, row);
+			if (!preview) rememberBarcode(frm, barcode, row);
 		}
 		if (scan.batch_no) row.batch_no = scan.batch_no;
 		if (scan.serial_no) row.serial_no = scan.serial_no;
 		const item = scan.item || {};
 		if (item.has_serial_no || item.has_batch_no) row.use_serial_batch_fields = 1;
-		rememberItem(frm, item);
+		if (!preview) rememberItem(frm, item);
 		stockFields(row);
 		if (row.rate != null) row.amount = money(flt(row.qty) * flt(row.rate));
 		applyVatDisplay(row, scan.purchase_vat_rate);
 		applySelling(row, scan);
+		if (preview) {
+			if (row.item_name) frappe.utils.add_link_title?.("Item", row.item_code, row.item_name);
+			return row;
+		}
 		const gridRow = frm.fields_dict?.items?.grid?.grid_rows_by_docname?.[row.name];
 		for (const field of ["custom_cur_sell_rate", "custom_new_sell_rate", "custom_new_sell_incl", "custom_sell_margin", "custom_sell_margin_pct"]) {
 			gridRow?.refresh_field?.(field);
@@ -616,7 +623,7 @@
 		finishLine(frm);
 		// Column visibility and the advisory rate check read the row after it is filled.
 		// They must not run the native item_code pricing chain.
-		frm.script_manager?.trigger?.("items_add", row.doctype, row.name);
+		preparedLineReady.set(row, Promise.resolve(frm.script_manager?.trigger?.("items_add", row.doctype, row.name)));
 		return row;
 	}
 
@@ -744,7 +751,22 @@
 		};
 	}
 
-	window.retail.purchaseLine = {fill, bump, cachedRow, lineMatch};
+	window.retail.purchaseLine = {fill, bump, cachedRow, lineMatch,
+		// A panel preview is detached: no child insertion, grid refresh or tax writes.
+		previewRow(frm, scan) {
+			const empty = blankRow(frm);
+			const row = {...empty, name: "", doctype: frm.doc.doctype + " Item", qty: 1};
+			return applyLine(frm, row, {...scan, qty: 1}, true);
+		},
+		previewAmounts(row, scan) {
+			stockFields(row);
+			row.amount = money(flt(row.qty) * flt(row.rate));
+			applyVatDisplay(row, scan.purchase_vat_rate);
+			applySelling(row, scan);
+		},
+		applyPrepared: applyLine,
+		ready: row => preparedLineReady.get(row) || Promise.resolve(),
+	};
 
 	if (!document.getElementById("retail-packing-search-style")) {
 		$("<style id='retail-packing-search-style'>").text(`
@@ -758,7 +780,7 @@
 
 	installFastScan();
 
-	for (const doctype of ["Purchase Receipt", "Purchase Invoice", "Sales Order", "Sales Invoice"]) frappe.ui.form.on(doctype, {
+	for (const doctype of ["Purchase Receipt", "Purchase Invoice", "Purchase Order", "Sales Order", "Sales Invoice"]) frappe.ui.form.on(doctype, {
 		scan_barcode(frm) {
 			if (purchaseParents.includes(doctype)) {
 				installScanner(frm);

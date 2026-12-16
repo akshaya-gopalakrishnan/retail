@@ -343,6 +343,8 @@
 	}
 
 	function purchaseRead(frm, request) {
+		const prepared = frm.__retail_active_pi_panel?.lookup(request);
+		if (prepared) return prepared;
 		return frm.__quick_receipt?.lookup(request)
 			|| window.retail?.transaction_items?.purchaseRead?.(frm, request)
 			|| frappe.call(request);

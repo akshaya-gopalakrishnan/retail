@@ -1,0 +1,154 @@
+{
+ "doctype": "DocType",
+ "name": "Apps Log",
+ "module": "Retail-app",
+ "autoname": "AL-.##",
+ "engine": "InnoDB",
+ "field_order": [
+  "application",
+  "operation",
+  "user",
+  "status",
+  "http_method",
+  "http_status",
+  "request_id",
+  "endpoint",
+  "error_type",
+  "reason",
+  "recommended_action",
+  "request_json",
+  "response_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "application",
+   "label": "Application",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "operation",
+   "label": "Operation",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "user",
+   "label": "User",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "Status",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "options": "Success\nFailed\nDuplicate\nPending"
+  },
+  {
+   "fieldname": "http_method",
+   "label": "HTTP Method",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "in_list_view": 0,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "http_status",
+   "label": "HTTP Status",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "request_id",
+   "label": "Request ID",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "in_list_view": 0,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "endpoint",
+   "label": "Endpoint",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "in_list_view": 0,
+   "in_standard_filter": 0
+  },
+  {
+   "fieldname": "error_type",
+   "label": "Error Type",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "in_list_view": 0,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "Reason",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 0
+  },
+  {
+   "fieldname": "recommended_action",
+   "label": "Recommended Action",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "in_list_view": 0,
+   "in_standard_filter": 0
+  },
+  {
+   "fieldname": "request_json",
+   "label": "Request Payload",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "in_list_view": 0,
+   "in_standard_filter": 0,
+   "options": "JSON"
+  },
+  {
+   "fieldname": "response_json",
+   "label": "API Response",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "in_list_view": 0,
+   "in_standard_filter": 0,
+   "options": "JSON"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "Customer Administrator",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "Super Admin",
+   "read": 1,
+   "report": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "title_field": "operation",
+ "search_fields": "user,request_id,operation",
+ "track_changes": 0,
+ "allow_rename": 0
+}

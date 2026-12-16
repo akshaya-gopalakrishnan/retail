@@ -1,0 +1,43 @@
+{
+ "charts": [],
+ "content": "[{\"id\": \"hdr_apps_logs\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\">Apps Logs</span>\", \"col\": 12}}, {\"id\": \"sc_apps_logs\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Apps Logs\", \"col\": 3}}, {\"id\": \"ql_apps_logs\", \"type\": \"quick_list\", \"data\": {\"quick_list_name\": \"Recent App Calls\", \"col\": 12}}]",
+ "creation": "2026-12-14 11:31:00.652658",
+ "custom_blocks": [],
+ "custom_document_code": "W4-2118",
+ "docstatus": 0,
+ "doctype": "Workspace",
+ "hide_custom": 0,
+ "icon": "list",
+ "idx": 0,
+ "indicator_color": "green",
+ "is_hidden": 0,
+ "label": "Apps Logs",
+ "links": [],
+ "modified": "2026-12-14 11:32:01.651917",
+ "modified_by": "Administrator",
+ "module": "Retail-app",
+ "name": "Apps Logs",
+ "number_cards": [],
+ "owner": "Administrator",
+ "parent_page": "Settings",
+ "public": 1,
+ "quick_lists": [
+  {
+   "document_type": "Apps Log",
+   "label": "Recent App Calls",
+   "quick_list_filter": "[]"
+  }
+ ],
+ "roles": [],
+ "sequence_id": 99.0,
+ "shortcuts": [
+  {
+   "color": "Grey",
+   "doc_view": "",
+   "label": "Apps Logs",
+   "link_to": "Apps Log",
+   "type": "DocType"
+  }
+ ],
+ "title": "Apps Logs"
+}

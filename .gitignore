@@ -5,3 +5,20 @@
 tags
 node_modules
 __pycache__
+
+# Local tooling caches and private configuration
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.env
+.env.*
+!.env.example
+
+# Generated validation evidence; keep scripts and Postman templates versioned.
+/validation/*.json
+/validation/*.jsonl
+/validation/*.png
+/validation/*_results.txt
+/validation/sidebar_phase1/results.json

@@ -1,6 +1,13 @@
 // Compact stock master lists, using native fields and native list rendering.
 (() => {
 	const layouts = {
+		"Stock Reconciliation": [
+			["name", "ID", 120, 90],
+			["purpose", "Purpose", 240, 170],
+			["difference_amount", "Difference Amount", 180, 130],
+			["posting_date", "Posting Date", 180, 110],
+			["posting_time", "Posting Time", 180, 110],
+		],
 		Batch: [
 			["batch_id", "Batch ID", 135, 80],
 			["item_name", "Item Name", 240, 120],
@@ -40,7 +47,7 @@
 				retail_min_width: minimum,
 			}));
 			if (tag) this.columns.splice(1, 0, tag);
-			if (status && this.doctype === "BOM") {
+			if (status && ["BOM", "Stock Reconciliation"].includes(this.doctype)) {
 				status.retail_compact_width = 105;
 				status.retail_min_width = 65;
 				this.columns.push(status);

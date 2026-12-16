@@ -18,7 +18,7 @@ from retail.domains.transactions.vat import (
 	get_transaction_vat_tax_rows,
 )
 
-PURCHASE_DOCTYPES = ("Purchase Receipt", "Purchase Invoice")
+PURCHASE_DOCTYPES = ("Purchase Receipt", "Purchase Invoice", "Purchase Order")
 ITEM_FIELDS = (
 	"name",
 	"item_name",
@@ -78,13 +78,15 @@ def fill_line(doc, item_code=None, barcode=None, uom=None, search_value=None, ch
 		document, item, item_code, barcode, uom, child_name, child_doctype, qty,
 	), document)
 	details = _plain_row(details)
+	if parent == "Purchase Order" and not details.get("schedule_date"):
+		details["schedule_date"] = document.get("schedule_date")
 	details["item_code"] = item_code
 	details["uom"] = details.get("uom") or uom
 	if barcode:
 		details["barcode"] = barcode
 	actual_uom = details.get("uom") or uom
-	selling_rate = get_standard_selling_rate(item_code, uom=actual_uom)
-	selling_vat_rate = get_item_selling_vat_rate(item_code)
+	selling_rate = get_standard_selling_rate(item_code, uom=actual_uom) if parent != "Purchase Order" else 0
+	selling_vat_rate = get_item_selling_vat_rate(item_code) if parent != "Purchase Order" else 0
 	purchase_vat_rate = get_transaction_item_vat_rate(
 		item_code,
 		child_doctype=child_doctype,
@@ -148,6 +150,8 @@ def _detail_args(document, item, item_code, barcode, uom, child_name, child_doct
 		"doctype": parent,
 		"name": document.get("name"),
 		"project": document.get("project"),
+		"transaction_date": document.get("transaction_date"),
+		"schedule_date": document.get("schedule_date"),
 		"qty": flt(qty) or 1,
 		"conversion_factor": 0,
 		"uom": uom,

@@ -3,6 +3,31 @@ import frappe
 from frappe.utils import flt
 
 
+class ProfitabilityRows(list):
+    """Carry request-local display inputs without adding report data fields."""
+    def __init__(self):
+        super().__init__()
+        self._retail_identity_context = {"lookups": [], "items": {}}
+
+
+def completed_report_payload(invoice):
+    """Parse evidence once per transient report document, never across requests."""
+    import json
+    raw = invoice.get("custom_pos_completed_payload") or {}
+    flags = getattr(invoice, "flags", None)
+    cacheable = isinstance(flags, dict) and flags.get("_retail_report_input")
+    if cacheable and flags.get("_retail_payload_source") is raw:
+        return flags["_retail_payload_value"]
+    try:
+        value = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        value = {}
+    if cacheable:
+        flags["_retail_payload_source"] = raw
+        flags["_retail_payload_value"] = value
+    return value
+
+
 def invoice_profitability(invoice, posted_item_costs, *, vat_accounts, promotion_discounts=None, offline_values=None):
     """Read submitted sales amounts in company currency, without rate fallbacks.
 
@@ -73,6 +98,17 @@ def profit_values(net_sales, cogs):
     return profit, profit / flt(net_sales) * 100 if net_sales else 0
 
 
+def combined_source_status(rows):
+    """Keep each distinct warning once, including after repeated grouping."""
+    warnings = set()
+    for row in rows:
+        status = row.get("source_status")
+        if status and status != "Recorded / Posted":
+            warnings.update(message for message in status.split("; ")
+                if message and message != "Recorded / Posted")
+    return "; ".join(sorted(warnings)) or "Recorded / Posted"
+
+
 def profitability_total(rows, label_field, revenue="net_sales", margin="profit_percent"):
     """Preserve unavailable inputs and calculate margin from aggregate amounts."""
     total = frappe._dict({label_field: frappe._("Total"), "is_total_row": 1})
@@ -91,8 +127,7 @@ def profitability_total(rows, label_field, revenue="net_sales", margin="profit_p
             invoices[(row.get("voucher_type"), row.get("invoice_no"))].append(row)
         if invoices and all(group[0].get("invoice_item_count") == len(group) for group in invoices.values()):
             total.vat = sum(flt(group[0].get("invoice_vat")) for group in invoices.values())
-    total.source_status = "; ".join(sorted({r.get("source_status") for r in rows
-        if r.get("source_status") and r.get("source_status") != "Recorded / Posted"})) or "Recorded / Posted"
+    total.source_status = combined_source_status(rows)
     total.gross_profit, total[margin] = profit_values(total[revenue], total.cost_amount)
     return total
 
@@ -103,14 +138,15 @@ def set_profit(row, revenue="net_sales", margin="profit_percent"):
     row.gross_profit, row[margin] = profit_values(row.get(revenue), row.get("cost_amount"))
 
 
-def sales_cost_join():
+def sales_cost_join(*, scoped=False):
     # Aggregate split SLEs before joining. Delivery costs are allocated in stock UOM.
+    scope = "and voucher_no in %(cost_vouchers)s" if scoped else ""
     return """
     left join (
         select voucher_type, voucher_no, voucher_detail_no,
             sum(-stock_value_difference) cost_amount, sum(actual_qty) actual_qty
         from `tabStock Ledger Entry`
-        where is_cancelled = 0
+        where is_cancelled = 0 {scope}
         group by voucher_type, voucher_no, voucher_detail_no
     ) posted_cost on posted_cost.voucher_type = case when si.update_stock = 1
         then 'Sales Invoice' else 'Delivery Note' end
@@ -118,7 +154,7 @@ def sales_cost_join():
             then si.name else sii.delivery_note end
         and posted_cost.voucher_detail_no = case when si.update_stock = 1
             then sii.name else sii.dn_detail end
-    """
+    """.format(scope=scope)
 
 
 def sales_cost_sql():
@@ -178,49 +214,187 @@ def recorded_vat_accounts(company):
 
 
 def posted_costs(doc):
+    flags = getattr(doc, "flags", None)
+    if isinstance(flags, dict) and "_retail_report_costs" in flags:
+        return flags["_retail_report_costs"]
     if doc.doctype == "Sales Invoice":
+        vouchers = tuple(sorted({doc.name} | {
+            item.delivery_note for item in doc.items if item.get("delivery_note")
+        }))
         rows = frappe.db.sql(f"""select sii.name, {sales_cost_sql()} cost
             from `tabSales Invoice` si join `tabSales Invoice Item` sii on sii.parent=si.name
-            {sales_cost_join()} where si.name=%s""", doc.name, as_dict=True)
+            {sales_cost_join(scoped=True)} where si.name=%(invoice)s""",
+            {"invoice": doc.name, "cost_vouchers": vouchers}, as_dict=True)
     else:
         from retail.retail_app.report.pos_report_utils import pos_cost_joins
         rows = frappe.db.sql(f"""select pii.name,
             coalesce(consolidated_cost.cost_amount,direct_cost.cost_amount) cost
             from `tabPOS Invoice` pi join `tabPOS Invoice Item` pii on pii.parent=pi.name
-            {pos_cost_joins()} where pi.name=%s""", doc.name, as_dict=True)
+            {pos_cost_joins(scoped=True)} where pi.name=%(pos_invoice)s""",
+            {"pos_invoice": doc.name, "consolidated_invoice": doc.get("consolidated_invoice") or ""},
+            as_dict=True)
     return {r.name: r.cost for r in rows}
 
 
-def source_status(doc, values):
+def bulk_posted_costs(documents):
+    """One filtered cost query per batch, preserving the single-invoice rules."""
+    if not documents:
+        return {}
+    doctype = documents[0].doctype
+    if doctype not in ("POS Invoice", "Sales Invoice") or any(d.doctype != doctype for d in documents):
+        raise ValueError("Cost batches require one supported invoice type")
+    names = tuple(doc.name for doc in documents)
+    if doctype == "POS Invoice":
+        from retail.retail_app.report.pos_report_utils import pos_cost_joins
+        values = {"pos_invoices": names, "consolidated_invoices": tuple(sorted({
+            doc.get("consolidated_invoice") for doc in documents if doc.get("consolidated_invoice")
+        })) or ("",)}
+        rows = frappe.db.sql(f"""select pii.name,
+            coalesce(consolidated_cost.cost_amount,direct_cost.cost_amount) cost
+            from `tabPOS Invoice` pi join `tabPOS Invoice Item` pii on pii.parent=pi.name
+            {pos_cost_joins(batch=True)} where pi.name in %(pos_invoices)s""", values, as_dict=True)
+    else:
+        values = {"invoices": names, "cost_vouchers": tuple(sorted(set(names) | {
+            item.delivery_note for doc in documents for item in doc.items if item.get("delivery_note")
+        }))}
+        rows = frappe.db.sql(f"""select sii.name, {sales_cost_sql()} cost
+            from `tabSales Invoice` si join `tabSales Invoice Item` sii on sii.parent=si.name
+            {sales_cost_join(scoped=True)} where si.name in %(invoices)s""", values, as_dict=True)
+    return {r.name: r.cost for r in rows}
+
+
+def prime_status_memo(documents, memo):
+    vouchers = tuple(sorted({doc.get("consolidated_invoice") if doc.doctype == "POS Invoice"
+        else doc.name for doc in documents} - {None, ""}))
+    if not vouchers:
+        return
+    missing_gl = tuple(v for v in vouchers if ("gl", v) not in memo)
+    if missing_gl:
+        active = set(frappe.get_all("GL Entry", filters={"voucher_type": "Sales Invoice",
+            "voucher_no": ["in", missing_gl], "is_cancelled": 0}, pluck="voucher_no",
+            group_by="voucher_no", limit_page_length=0))
+        for voucher in missing_gl:
+            memo[("gl", voucher)] = voucher in active
+    missing_links = tuple(v for v in vouchers if ("linked", v) not in memo)
+    if documents[0].doctype == "POS Invoice" and missing_links:
+        links = frappe.get_all("Sales Invoice Item", filters={"parent": ["in", missing_links]},
+            fields=["parent", "pos_invoice_item"], limit_page_length=0)
+        for voucher in missing_links:
+            memo[("linked", voucher)] = set()
+        for link in links:
+            memo[("linked", link.parent)].add(link.pos_invoice_item)
+    stock_vouchers = tuple(doc.name for doc in documents if doc.doctype == "Sales Invoice"
+        and doc.get("update_stock") and ("stock_gl", doc.name) not in memo)
+    if stock_vouchers:
+        costs = frappe.db.sql("""select g.voucher_no, sum(g.credit-g.debit) cost
+            from `tabGL Entry` g join `tabAccount` a on a.name=g.account
+            where g.voucher_type='Sales Invoice' and g.voucher_no in %s and g.is_cancelled=0
+            and a.account_type='Stock' group by g.voucher_no""", (stock_vouchers,), as_dict=True)
+        for voucher in stock_vouchers:
+            memo[("stock_gl", voucher)] = None
+        for row in costs:
+            memo[("stock_gl", row.voucher_no)] = row.cost
+
+
+def iter_report_inputs(documents, memo, batch_size=1000, *, identity_context=None):
+    from itertools import islice
+    iterator = iter(documents)
+    while batch := list(islice(iterator, batch_size)):
+        costs = bulk_posted_costs(batch)
+        prime_status_memo(batch, memo)
+        sources = {}
+        if batch[0].doctype == "Sales Invoice":
+            references = sorted({item.get("pos_invoice") for doc in batch for item in doc.items
+                if item.get("pos_invoice")})
+            sources = {doc.name: doc for doc in iter_report_invoices("POS Invoice", references)}
+        for doc in batch:
+            doc.flags["_retail_report_costs"] = {item.name: costs[item.name]
+                for item in doc.items if item.name in costs}
+            doc.flags["_retail_report_sources"] = sources
+        if identity_context is not None:
+            from retail.transaction_identity import IdentityLookup, payload_items
+            loaded = {(doc.doctype, doc.name): doc for doc in [*batch, *sources.values()]}
+            identity_context["lookups"].append(IdentityLookup(
+                {(doc.doctype, doc.name) for doc in batch}, documents=loaded,
+                payloads={ref: payload_items(completed_report_payload(doc)) for ref, doc in loaded.items()},
+                items=identity_context["items"]))
+        for doc in batch:
+            yield doc
+
+
+def source_status(doc, values, *, memo=None):
+    # One report calculation owns this cache; never reuse across requests/reposts.
+    def read(key, loader):
+        if memo is None:
+            return loader()
+        if key not in memo:
+            memo[key] = loader()
+        return memo[key]
+
     messages = [values[k] for k in ("revenue_status", "tax_status", "cost_status")
                 if values[k] not in ("Recorded", "Posted")]
     voucher = doc.get("consolidated_invoice") if doc.doctype == "POS Invoice" else doc.name
-    if voucher and not frappe.db.exists("GL Entry", {"voucher_type": "Sales Invoice",
-            "voucher_no": voucher, "is_cancelled": 0}):
+    if voucher and not read(("gl", voucher), lambda: frappe.db.exists("GL Entry", {
+            "voucher_type": "Sales Invoice", "voucher_no": voucher, "is_cancelled": 0})):
         messages.append("No active GL for " + voucher)
     if doc.doctype == "POS Invoice" and voucher:
-        linked = set(frappe.get_all("Sales Invoice Item", filters={"parent": voucher}, pluck="pos_invoice_item"))
+        linked = read(("linked", voucher), lambda: set(frappe.get_all("Sales Invoice Item",
+            filters={"parent": voucher}, pluck="pos_invoice_item")))
         if any(i.name not in linked for i in doc.items):
             messages.append("Stale or unmatched POS consolidation link: " + voucher)
-    item_codes = tuple({i.item_code for i in doc.items})
-    warehouses = tuple({i.warehouse for i in doc.items if i.warehouse})
+    item_codes = tuple(sorted({i.item_code for i in doc.items}))
+    warehouses = tuple(sorted({i.warehouse for i in doc.items if i.warehouse}))
     if item_codes and warehouses:
-        pending = frappe.db.sql("""select distinct r.name, r.status
+        if memo is not None:
+            pending = matching_report_reposts(doc.company, item_codes, warehouses, memo)
+        else:
+            pending = frappe.db.sql("""select distinct r.name, r.status
             from `tabRepost Item Valuation` r
             left join `tabStock Ledger Entry` base on base.voucher_type=r.voucher_type and base.voucher_no=r.voucher_no
             where r.company=%s and r.docstatus=1 and r.status in ('Queued','In Progress','Failed')
             and ((r.item_code in %s and r.warehouse in %s)
                 or (base.item_code in %s and base.warehouse in %s))""",
-            (doc.company, item_codes, warehouses, item_codes, warehouses), as_dict=True)
+                (doc.company, item_codes, warehouses, item_codes, warehouses), as_dict=True)
         messages.extend("Stock repost " + r.status + ": " + r.name for r in pending)
     if voucher and doc.doctype == "Sales Invoice" and doc.get("update_stock") and values.cost_amount is not None:
-        gl_cost = frappe.db.sql("""select sum(g.credit-g.debit)
+        gl_cost = read(("stock_gl", voucher), lambda: frappe.db.sql("""select sum(g.credit-g.debit)
             from `tabGL Entry` g join `tabAccount` a on a.name=g.account
             where g.voucher_type='Sales Invoice' and g.voucher_no=%s and g.is_cancelled=0
-            and a.account_type='Stock'""", voucher)[0][0]
+            and a.account_type='Stock'""", voucher)[0][0])
         if gl_cost is not None and abs(flt(gl_cost)-values.cost_amount) > .011:
             messages.append("Posted SLE COGS differs from stock GL: " + voucher)
     return "; ".join(messages) or "Recorded / Posted"
+
+
+def matching_report_reposts(company, item_codes, warehouses, memo):
+    """Index pending repost pairs once per company in this calculation only."""
+    key = ("company_reposts", company)
+    if key not in memo:
+        entries = frappe.db.sql("""select r.name, r.status,
+            r.item_code, r.warehouse, base.item_code base_item, base.warehouse base_warehouse
+            from `tabRepost Item Valuation` r
+            left join `tabStock Ledger Entry` base
+                on base.voucher_type=r.voucher_type and base.voucher_no=r.voucher_no
+            where r.company=%s and r.docstatus=1
+                and r.status in ('Queued','In Progress','Failed')""", company, as_dict=True)
+        pairs = {}
+        identities = {}
+        for entry in entries:
+            identity = (entry.name, entry.status)
+            if identity not in identities:
+                identities[identity] = len(identities)
+            for pair in ((entry.item_code, entry.warehouse),
+                         (entry.base_item, entry.base_warehouse)):
+                if all(pair):
+                    pairs.setdefault(pair, set()).add(identity)
+        memo[key] = pairs, identities
+    pairs, identities = memo[key]
+    matches = set()
+    for code in item_codes:
+        for warehouse in warehouses:
+            matches.update(pairs.get((code, warehouse), ()))
+    return [frappe._dict(name=name, status=status)
+            for name, status in sorted(matches, key=identities.__getitem__)]
 
 
 def offline_payload_values(invoice, *, source_documents=None):
@@ -244,12 +418,7 @@ def offline_payload_values(invoice, *, source_documents=None):
                 and item.get("pos_invoice_item") in sources[item.pos_invoice]}
     if invoice.get("doctype") != "POS Invoice" or invoice.get("pos_sync_source") != "Offline POS":
         return {}
-    payload = invoice.get("custom_pos_completed_payload") or {}
-    if isinstance(payload, str):
-        try:
-            payload = json.loads(payload)
-        except (TypeError, ValueError):
-            return {}
+    payload = completed_report_payload(invoice)
     if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
         return {}
     result = {}
@@ -298,12 +467,7 @@ def invoice_promotion_discounts(invoice, *, source_documents=None):
     if invoice.get("doctype") == "POS Invoice":
         if invoice.get("pos_sync_source") != "Offline POS":
             return {}
-        payload = invoice.get("custom_pos_completed_payload") or {}
-        if isinstance(payload, str):
-            try:
-                payload = json.loads(payload)
-            except (TypeError, ValueError):
-                return {}
+        payload = completed_report_payload(invoice)
         precision = invoice.precision("net_total") if callable(getattr(invoice, "precision", None)) else 2
         by_row = discounts_by_item_row(payload, precision=precision or 2)
         result = {}
@@ -331,7 +495,7 @@ def invoice_promotion_discounts(invoice, *, source_documents=None):
         and item.get("pos_invoice_item") in by_invoice[item.pos_invoice]}
 
 
-def invoice_rows(doc, *, vat_accounts_by_company=None):
+def invoice_rows(doc, *, vat_accounts_by_company=None, status_memo=None):
     """Allocate persisted invoice fields to items, preserving header reconciliation.
 
     VAT uses ERPNext's persisted item-wise tax details, in company currency.
@@ -347,12 +511,13 @@ def invoice_rows(doc, *, vat_accounts_by_company=None):
         accounts = vat_accounts_by_company[doc.company]
     else:
         accounts = recorded_vat_accounts(doc.company)
-    source_documents = {}
+    flags = getattr(doc, "flags", None)
+    source_documents = flags.get("_retail_report_sources", {}) if isinstance(flags, dict) else {}
     promotion_discounts = invoice_promotion_discounts(doc, source_documents=source_documents)
     offline_values = offline_payload_values(doc, source_documents=source_documents)
     values = invoice_profitability(doc, costs, vat_accounts=accounts,
         promotion_discounts=promotion_discounts, offline_values=offline_values)
-    status = source_status(doc, values)
+    status = source_status(doc, values, memo=status_memo)
     conversion = flt(doc.conversion_rate) or 1
     vat_by_code = {}
     allocation_ok = True
@@ -426,8 +591,11 @@ def invoice_rows(doc, *, vat_accounts_by_company=None):
             row.bill_discount = raw.bill_discount
             row.bill_total = raw.bill_total
         if doc.doctype == "Sales Invoice" and item.get("pos_invoice"):
-            dimensions = frappe.db.get_value("POS Invoice", item.pos_invoice,
-                ["pos_branch", "pos_counter", "pos_cashier", "pos_cashier_employee"], as_dict=True)
+            original = source_documents.get(item.pos_invoice)
+            dimensions = (frappe._dict({field: original.get(field) for field in
+                ("pos_branch", "pos_counter", "pos_cashier", "pos_cashier_employee")}) if original is not None
+                else frappe.db.get_value("POS Invoice", item.pos_invoice,
+                    ["pos_branch", "pos_counter", "pos_cashier", "pos_cashier_employee"], as_dict=True))
             if dimensions:
                 row.branch, row.counter = dimensions.pos_branch, dimensions.pos_counter
                 row.cashier, row.cashier_employee = dimensions.pos_cashier, dimensions.pos_cashier_employee
@@ -464,6 +632,74 @@ def load_dashboard_invoice(doctype, name):
             {"parent": str(name), "parenttype": doctype, "parentfield": fieldname},
             "*", as_dict=True, order_by="idx asc") or []
     return frappe.get_doc(data)
+
+
+def report_input_fields(doctype, kind):
+    """Read calculation/evidence fields, not unrelated invoice columns."""
+    wanted = {
+        "header": """name owner creation modified docstatus idx company currency
+            conversion_rate posting_date posting_time customer customer_name status
+            pos_profile is_return return_against update_stock consolidated_invoice
+            pos_sync_source custom_pos_completed_payload set_warehouse
+            base_net_total net_total base_total total base_grand_total grand_total
+            base_total_taxes_and_charges total_taxes_and_charges
+            base_paid_amount paid_amount outstanding_amount discount_amount base_discount_amount
+            pos_branch branch pos_counter custom_counter pos_cashier pos_cashier_employee
+            pos_terminal_id custom_van custom_van_session custom_driver custom_driver_name""",
+        "items": """name owner creation modified docstatus idx parent parenttype parentfield
+            item_code item_name item_group brand warehouse uom stock_uom barcode serial_no
+            batch_no serial_and_batch_bundle qty stock_qty conversion_factor
+            rate base_rate net_rate base_net_rate amount base_amount net_amount base_net_amount
+            price_list_rate base_price_list_rate discount_amount discount_percentage
+            distributed_discount_amount is_free_item pos_invoice pos_invoice_item delivery_note dn_detail
+            custom_retail_transaction_identity""",
+        "taxes": """name owner creation modified docstatus idx parent parenttype parentfield
+            account_head included_in_print_rate item_wise_tax_detail
+            base_tax_amount_after_discount_amount tax_amount_after_discount_amount""",
+    }[kind].split()
+    # Existing columns can survive removed DocFields. The former SELECT * read
+    # those values too, so retain them when calculations still reference them.
+    columns = set(frappe.db.get_table_columns(doctype))
+    return [field for field in wanted if field in columns]
+
+
+def iter_report_invoices(doctype, names, batch_size=1000):
+    """Load only calculation inputs for already permission-selected invoices.
+
+    These transient documents must never be saved. Keep payloads and child
+    ordering intact; unrelated payment/schedule child tables are not needed.
+    """
+    if not names:
+        return
+    if doctype not in ("Sales Invoice", "POS Invoice"):
+        for name in names:
+            yield frappe.get_doc(doctype, name)
+        return
+    meta = frappe.get_meta(doctype)
+    children = [(fieldname, meta.get_field(fieldname).options) for fieldname in ("items", "taxes")]
+    header_fields = report_input_fields(doctype, "header")
+    child_fields = {fieldname: report_input_fields(childtype, fieldname) for fieldname, childtype in children}
+    for offset in range(0, len(names), batch_size):
+        batch = names[offset:offset + batch_size]
+        headers = {row.name: row for row in frappe.get_all(doctype,
+            filters={"name": ["in", batch]}, fields=header_fields, limit_page_length=0)}
+        for fieldname, childtype in children:
+            for data in headers.values():
+                data[fieldname] = []
+            for row in frappe.get_all(childtype, filters={"parent": ["in", batch],
+                    "parenttype": doctype, "parentfield": fieldname}, fields=child_fields[fieldname],
+                    order_by="parent, idx", limit_page_length=0):
+                if row.parent in headers:
+                    headers[row.parent][fieldname].append(row)
+        for name in batch:
+            if name not in headers:
+                # Preserve native missing-document errors for concurrent deletion.
+                yield frappe.get_doc(doctype, name)
+            else:
+                headers[name]["doctype"] = doctype
+                doc = frappe.get_doc(headers[name])
+                doc.flags["_retail_report_input"] = True
+                yield doc
 
 
 def profitability_rows(filters=None, doctype="Sales Invoice", *, van=False, dashboard=False, trading_only=False):
@@ -506,11 +742,14 @@ def profitability_rows(filters=None, doctype="Sales Invoice", *, van=False, dash
         conditions["is_return"] = 1
     elif filters.get("status"):
         conditions["status"] = filters.status
-    rows = []
+    rows = [] if dashboard else ProfitabilityRows()
     vat_accounts_by_company = {}
-    for name in frappe.get_list(doctype, filters=conditions, pluck="name", limit_page_length=0, order_by="posting_date desc, name"):
-        doc = load_dashboard_invoice(doctype, name) if dashboard else frappe.get_doc(doctype, name)
-        for row in invoice_rows(doc, vat_accounts_by_company=vat_accounts_by_company):
+    status_memo = {}
+    names = frappe.get_list(doctype, filters=conditions, pluck="name", limit_page_length=0, order_by="posting_date desc, name")
+    documents = (load_dashboard_invoice(doctype, name) for name in names) if dashboard else iter_report_invoices(doctype, names)
+    for doc in iter_report_inputs(documents, status_memo,
+            identity_context=getattr(rows, "_retail_identity_context", None)):
+        for row in invoice_rows(doc, vat_accounts_by_company=vat_accounts_by_company, status_memo=status_memo):
             if all(not filters.get(k) or row.get(k) == filters[k] for k in ("item_code", "item_group", "warehouse", "brand", "branch", "counter", "cashier", "cashier_employee")):
                 rows.append(row)
     return rows
@@ -546,7 +785,7 @@ def aggregate_profitability(rows, fields):
         row.return_count = len({m.invoice_no for m in members if m.is_return})
         row.item_count = len({m.item_code for m in members})
         row.average_bill_value = row.net_sales / row.invoice_count if row.invoice_count else 0
-        row.source_status = "; ".join(sorted({m.source_status for m in members if m.source_status != "Recorded / Posted"})) or "Recorded / Posted"
+        row.source_status = combined_source_status(members)
         if all(m.is_return for m in members):
             row.profit_percent = None
         from retail.transaction_identity import packing_breakdown
@@ -570,7 +809,7 @@ def report_result(rows, columns, groups=None):
             total.gross_sales_incl_vat = total.gross_sales + total.vat if total.vat is not None else None
             if all(r.get("bill_total") is not None for r in rows):
                 total.net_sales_incl_vat = sum(flt(r.bill_total) for r in rows)
-        total.source_status = "; ".join(sorted({r.source_status for r in data if r.source_status and r.source_status != "Recorded / Posted"})) or "Recorded / Posted"
+        total.source_status = combined_source_status(data)
         for field in ("cash_amount", "card_amount", "other_payment_amount", "credit_sales", "credit_notes_issued",
                       "credit_notes_redeemed", "credit_notes_applied", "credit_notes_unresolved", "current_customer_outstanding"):
             if any(field in row for row in rows):

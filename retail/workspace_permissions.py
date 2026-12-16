@@ -61,6 +61,7 @@ ROLE_SIDEBAR_WORKSPACES = {
 	"Fleet Manager": {"Van Sales"},
 }
 WORKSPACE_ROUTE_PERMISSIONS = {
+	"Apps Logs": (("doctype", "Apps Log"),),
 	"Restaurant Table Locations Link": (("doctype", "Table Location"),),
 	"Restaurant Tables Link": (("doctype", "Restaurant Table"),),
 	"Items List": (("doctype", "Item"),),
@@ -288,6 +289,7 @@ WORKSPACE_SIDEBAR_GROUPS = {
 	"POS Branch Day Closings": "POS",
 	"Reports": "Reports",
 	"Settings": "Settings",
+	"Apps Logs": "Settings",
 	"User List": "Settings",
 	"Employee List": "Settings",
 	"Business Profile": "Settings",

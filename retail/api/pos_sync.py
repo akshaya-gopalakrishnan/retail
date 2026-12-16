@@ -1483,6 +1483,8 @@ def get_pos_master_data(branch=None, counter_code=None, modified_after=None):
 		"gift_voucher_promotions": get_gift_voucher_promotions({"branch": branch, "counter_code": counter_code})["promotions"],
 		"customers": _customer_master_rows(counter_doc.company, modified_filter),
 		"suppliers": _supplier_master_rows(modified_filter),
+		"warehouses": _warehouse_master_rows(modified_filter),
+		"batches": _batch_master_rows(modified_filter),
 		"operators": _operator_master_rows(branch, modified_after),
 		"modes_of_payment": _pos_payment_modes(modified_filter),
 		"counters": frappe.get_all(
@@ -1501,14 +1503,52 @@ def get_pos_master_data(branch=None, counter_code=None, modified_after=None):
 			],
 			limit_page_length=0,
 		),
+		**_stock_transaction_master_data(),
 	}, counter_doc.warehouse, known_items=catalog["items"])
 
+
+
+def _stock_transaction_master_data():
+	# Small complete snapshots, including custom types and site-specific options.
+	return {
+		"stock_entry_types": frappe.get_all(
+			"Stock Entry Type", fields=["name", "purpose"],
+			order_by="name asc", limit_page_length=0,
+		),
+		"stock_reconciliation_purposes": [
+			option.strip()
+			for option in (frappe.get_meta("Stock Reconciliation").get_field("purpose").options or "").splitlines()
+			if option.strip()
+		],
+	}
 
 
 def _supplier_master_rows(modified_filter):
 	return frappe.get_all(
 		"Supplier", filters=modified_filter,
 		fields=["name", "supplier_name", "supplier_group", "supplier_type", "tax_id", "disabled", "modified"],
+		limit_page_length=0,
+	)
+
+
+
+def _warehouse_master_rows(modified_filter):
+	# Like suppliers, retain disabled/group rows so offline caches can remove
+	# previously selectable entries. The app filters by company and leaf status.
+	return frappe.get_all(
+		"Warehouse", filters=modified_filter,
+		fields=["name", "warehouse_name", "company", "parent_warehouse", "is_group", "disabled", "modified"],
+		limit_page_length=0,
+	)
+
+
+def _batch_master_rows(modified_filter):
+	# Batch is an Item master association, not a warehouse stock balance.
+	# Include empty/expired/disabled batches for complete incremental cache updates.
+	return frappe.get_all(
+		"Batch", filters=modified_filter,
+		fields=["name", "batch_id", "item as item_code", "item_name", "stock_uom",
+			"manufacturing_date", "expiry_date", "supplier", "disabled", "modified"],
 		limit_page_length=0,
 	)
 
@@ -1545,11 +1585,14 @@ def _general_pos_master_data(branch=None, counter_code=None, modified_after=None
 			fields=["name", "customer_name", "customer_group", "territory", "custom_sales_person", "modified"],
 			limit_page_length=0),
 		"suppliers": _supplier_master_rows(modified_filter),
+		"warehouses": _warehouse_master_rows(modified_filter),
+		"batches": _batch_master_rows(modified_filter),
 		"operators": [],
 		"modes_of_payment": _pos_payment_modes(modified_filter),
 		"counters": frappe.get_all("POS Branch Counter", filters=filters,
 			fields=["name", "branch", "warehouse", "cost_center", "counter_code", "counter_name",
 				"terminal_id", "printer_name", "pos_profile"], limit_page_length=0),
+		**_stock_transaction_master_data(),
 	}, None, known_items=catalog["items"])
 
 
@@ -1713,6 +1756,11 @@ def _catalog_master_data(warehouse, modified_after=None):
 
 	return {
 		"items": items,
+		"uoms": frappe.get_all(
+			"UOM", filters=modified_filter,
+			fields=["name", "uom_name", "enabled", "must_be_whole_number", "modified"],
+			order_by="name asc", limit_page_length=0,
+		),
 			"item_barcodes": frappe.get_all(
 				"Item Barcode",
 				filters=[*modified_filter, ["parent", "in", sales_item_codes]],

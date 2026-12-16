@@ -70,7 +70,8 @@ def after_request(request, response):
 			"driver_id": field("driverid", "driver_id"),
 			"endpoint": method[:140],
 			"error_type": str(body.get("exc_type") or "")[:140],
-			"error_message": response_issue(body, response.status_code),
+			"error_message": ((getattr(frappe.local, "flags", None) or {}).get("retail_van_original_permission_reason")
+				if response.status_code == 403 else None) or response_issue(body, response.status_code),
 			"request_json": json.dumps(clean, indent=2, default=str),
 			"response_json": json.dumps(sanitize_payload(body if response.is_json else {
 				"http_status": response.status_code, "content_type": response.content_type,

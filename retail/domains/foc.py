@@ -205,6 +205,24 @@ def prepare_foc_items(doc, method=None):
 		free.custom_foc_key = None
 		free.custom_foc_qty = 0
 		free.qty = qty
+		if (doc.doctype in ("Purchase Invoice", "Purchase Receipt") and paid.get("batch_no")
+			and not free.get("batch_no") and not free.get("serial_and_batch_bundle")):
+			free.batch_no = paid.batch_no
+			free.use_serial_batch_fields = 1
+		# The purchase entry panel accepts one serial list for paid + free stock units.
+		# Split only a complete combined allocation; native separate allocations
+		# and bundles retain their existing handling.
+		if (doc.doctype in ("Purchase Invoice", "Purchase Receipt") and paid.get("serial_no")
+			and not paid.get("serial_and_batch_bundle") and not free.get("serial_and_batch_bundle")
+			and frappe.get_cached_value("Item", paid.item_code, "has_serial_no")):
+			serials = [value.strip() for value in paid.serial_no.splitlines() if value.strip()]
+			factor = flt(paid.get("conversion_factor")) or 1
+			paid_count, free_count = abs(flt(paid.qty) * factor), abs(qty * factor)
+			if (paid_count.is_integer() and free_count.is_integer()
+				and len(serials) == paid_count + free_count):
+				paid.serial_no = "\n".join(serials[:int(paid_count)])
+				free.serial_no = "\n".join(serials[int(paid_count):])
+				paid.use_serial_batch_fields = free.use_serial_batch_fields = 1
 		if free.meta.has_field("received_qty"):
 			free.received_qty = qty
 		if doc.doctype != "Stock Entry":
