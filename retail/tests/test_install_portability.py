@@ -76,7 +76,7 @@ class TestInstallPortability(unittest.TestCase):
 	def test_fixture_dependencies_are_prepared_before_install_setup(self):
 		self.assertEqual(hooks.after_install, [
 			"retail.install.prepare_fixture_doctypes", "retail.backend_sales_admin.install",
-			"retail.mobile_app_settings.install", "retail.apps_log.install",
+			"retail.mobile_app_settings.install",
 			"retail.api.stock_reconciliation.install", "retail.api.stock_adjustment.install",
 		])
 		self.assertIn("retail.delegated_access.install", hooks.after_sync)
@@ -88,6 +88,13 @@ class TestInstallPortability(unittest.TestCase):
 			hooks.after_sync.index("retail.editable_print_formats.ensure_editable_print_formats"),
 		)
 		self.assertEqual(len(hooks.after_sync), len(set(hooks.after_sync)))
+
+	def test_apps_log_setup_runs_after_sidebar_schema_is_created(self):
+		setup = "retail.apps_log.install"
+		self.assertNotIn(setup, hooks.after_install)
+		for lifecycle in (hooks.after_sync, hooks.after_migrate):
+			self.assertEqual(lifecycle.count(setup), 1)
+			self.assertLess(lifecycle.index("retail.sidebar_permissions.install"), lifecycle.index(setup))
 
 	def test_custom_doctypes_are_imported_before_link_fields(self):
 		with (
