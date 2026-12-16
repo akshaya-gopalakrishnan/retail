@@ -1373,7 +1373,8 @@ doc_events["Purchase Invoice"]["before_validate"] = [
 
 # Unified diagnostics for app APIs, after existing response formatting/log hooks.
 after_request.append("retail.apps_log.after_request")
-after_install.append("retail.apps_log.install")
+# Apps Log reads the User sidebar field created earlier in after_sync.
+after_sync.append("retail.apps_log.install")
 after_migrate.append("retail.apps_log.install")
 after_install.append("retail.api.stock_reconciliation.install")
 after_migrate.append("retail.api.stock_reconciliation.install")
