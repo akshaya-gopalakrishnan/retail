@@ -29,7 +29,26 @@ def enrich_profitability_rows(rows):
     # Display enrichment belongs to report rendering, not dashboard calculations.
     targets = [r for r in rows if isinstance(r, dict) and r.get("invoice_item")
                and "retail_transaction_uom" not in r]
-    enrich_movements(targets)
+    context = getattr(rows, "_retail_identity_context", None)
+    if not context or not context["lookups"]:
+        enrich_movements(targets)
+        return
+    try:
+        by_reference = {ref: lookup for lookup in context["lookups"] for ref in lookup.lines}
+        batches, missing = defaultdict(list), []
+        for row in targets:
+            lookup = by_reference.get(reference(row))
+            if lookup is None:
+                missing.append(row)
+            else:
+                batches[lookup].append(row)
+        for lookup, members in batches.items():
+            lookup.enrich(members, reference)
+        if missing:
+            enrich_movements(missing)
+    finally:
+        context["lookups"].clear()
+        context["items"].clear()
 
 
 def ledger_key(row):

@@ -8,6 +8,9 @@ from retail.promotions.history import report_rows
 
 def posted_cost(doc, line):
     """Return signed cost in company currency, or None until fully stock-posted."""
+    flags = getattr(doc, 'flags', None)
+    if isinstance(flags, dict) and '_retail_promotion_costs' in flags:
+        return flags['_retail_promotion_costs'].get(line.name)
     sources = [(doc.doctype, doc.name, line.name)]
     if doc.get('consolidated_invoice'):
         mapped = frappe.get_all('Sales Invoice Item', filters={
@@ -25,15 +28,52 @@ def posted_cost(doc, line):
     return -sum(flt(e.stock_value_difference) for e in entries)
 
 
-def enrich(rows):
+def load_promotion_documents(names):
+    """Batch the original promotion-specific mapping and quantity checks."""
+    from retail.retail_app.report.profitability import iter_report_invoices
+    if not names:
+        return {}
+    docs = {doc.name: doc for doc in iter_report_invoices('POS Invoice', names)}
+    ledger = frappe.db.sql("""select pi.name invoice, pii.name item,
+        count(sle.voucher_detail_no) entries, sum(sle.actual_qty) actual_qty,
+        sum(-sle.stock_value_difference) cost
+        from `tabPOS Invoice` pi join `tabPOS Invoice Item` pii on pii.parent=pi.name
+        left join `tabSales Invoice Item` sii on sii.parent=pi.consolidated_invoice
+            and sii.pos_invoice=pi.name and sii.pos_invoice_item=pii.name and sii.docstatus=1
+        left join `tabStock Ledger Entry` sle on sle.is_cancelled=0
+            and sle.voucher_type=case when coalesce(pi.consolidated_invoice,'') != ''
+                then 'Sales Invoice' else 'POS Invoice' end
+            and sle.voucher_no=case when coalesce(pi.consolidated_invoice,'') != ''
+                then sii.parent else pi.name end
+            and sle.voucher_detail_no=case when coalesce(pi.consolidated_invoice,'') != ''
+                then sii.name else pii.name end
+        where pi.name in %s group by pi.name, pii.name""", (tuple(names),), as_dict=True)
+    costs = {(row.invoice, row.item): row for row in ledger}
+    for doc in docs.values():
+        result = {}
+        for line in doc.items:
+            posted = costs.get((doc.name, line.name))
+            result[line.name] = (posted.cost if posted and posted.entries and
+                abs(flt(posted.actual_qty) + flt(line.stock_qty)) <= 0.00001 else None)
+        doc.flags['_retail_promotion_costs'] = result
+    return docs
+
+
+def enrich(rows, *, batched=False):
     docs, costs = {}, {}
+    names = list(dict.fromkeys(row['invoice'] for row in rows)) if batched else []
+    positions = {name: position for position, name in enumerate(names)}
     counts = Counter((r['invoice'], r.get('item_row')) for r in rows if not r.get('excluded_from_totals'))
     result = []
     for source in rows:
         row = frappe._dict(source)
         key = (row.invoice, row.get('item_row'))
         if row.invoice not in docs:
-            docs[row.invoice] = frappe.get_doc('POS Invoice', row.invoice)
+            if batched:
+                start = positions[row.invoice] // 250 * 250
+                docs = load_promotion_documents(names[start:start + 250])
+            else:
+                docs[row.invoice] = frappe.get_doc('POS Invoice', row.invoice)
         doc = docs[row.invoice]
         line = next((i for i in doc.items if i.idx == row.get('item_row')), None)
         row.update(customer=doc.customer, gross_profit=None, cost=None, margin=None,
@@ -163,7 +203,7 @@ def execute(filters=None):
     if getdate(filters.from_date) > getdate(filters.to_date):
         frappe.throw('From Date cannot be after To Date')
     filters.pop('status', None)
-    rows = enrich(list(report_rows(filters)))
+    rows = enrich(list(report_rows(filters)), batched=True)
     detail = filters.get('view') == 'Detail'
     if detail:
         # Excluded evidence remains visible but must not contribute amounts.

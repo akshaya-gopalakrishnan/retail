@@ -991,6 +991,45 @@ Response:
 ```
 Reuse the same `external_customer_id` to update; response action becomes `Updated`. This API does not assign a customer to a driver. For driver assignment, use the implemented van customer API below.
 
+### Supplier create — available
+
+`POST /api/method/retail.api.van_sales.create_supplier`
+
+General supplier creation API, kept in the existing app API file. Requires an authenticated ERP session or API token and Supplier create permission. No Van Sales role, driver, van, session, branch or counter is required.
+
+Request (all supported keys):
+```json
+{
+  "requestid": "SUPPLIER-001",
+  "supplier_name": "Sample Supplier",
+  "tax_id": "100000000000003",
+  "supplier_type": "Company",
+  "address_line1": "Shop 12, Main Street",
+  "city": "Dubai"
+}
+```
+
+Only `requestid` is required. All five supplier fields are optional and accept omitted keys, `null`, or empty strings. A blank name generates `Supplier <unique suffix>`; blank supplier type defaults to `Company`. Supported types: `Company`, `Individual`, `Partnership`. Blank tax ID remains blank. An address is created and linked only when address line 1 or city is supplied; either may remain blank. Country uses the site's native Address default.
+
+Response (illustrative IDs):
+```json
+{
+  "message": {
+    "status": "Success",
+    "action": "Created",
+    "supplierid": "SUP-2026-00001",
+    "supplier_name": "Sample Supplier",
+    "tax_id": "100000000000003",
+    "supplier_type": "Company",
+    "addressid": "SUP-2026-00001-Billing",
+    "address_line1": "Shop 12, Main Street",
+    "city": "Dubai"
+  }
+}
+```
+
+Without address details, `addressid` is `null`. Supplier IDs follow the site's naming settings. Reuse the same `requestid` and identical payload on retries to return the same supplier with `duplicate: true`; a new request ID creates a new supplier. Supplier and linked address creation are atomic. This endpoint only creates suppliers.
+
 ### Customer balances — available
 
 `GET /api/method/retail.api.pos_sync.get_customer_balances?company=nesto&customer=C-1&include_zero_balance=0`
@@ -1240,65 +1279,362 @@ Update response:
 
 `GET /api/method/retail.api.van_sales.get_load_stock?driverid=DRV-00001&organizationid=nesto`
 
-Response:
+Illustrative Material Request response (one pending item, 10 Nos).
+`loads` also includes submitted ERP Loading Stock Entries for the assigned session and van warehouse, even when no Material Request exists.
+`load_source` identifies `Material Request` or `Stock Entry`.
+
 ```json
 {
   "message": {
+    "status": "Success",
     "loads": [
       {
-        "items": [
-          {
-            "item_code": "I-1",
-            "qty": 20.0,
-            "request_itemid": "MR-ROW-001",
-            "uom": "Nos"
-          }
-        ],
         "requestid": "MAT-MR-2026-00001",
+        "load_source": "Material Request",
+        "vanid": "VAN-00001",
         "source_warehouse": "Loading Stores - N",
         "target_warehouse": "Van 01 - N",
-        "vanid": "VAN-00001"
+        "decision": "Pending",
+        "total_items": 1,
+        "accepted_items": 0,
+        "rejected_items": 0,
+        "total_qty": 10,
+        "total_accepted_qty": 0,
+        "total_rejected_qty": 0,
+        "items": [
+          {
+            "request_itemid": "a1b2c3d4e5",
+            "item_code": "ITEM-001",
+            "item_name": "Drinking Water 500ml",
+            "barcode": "6291234567890",
+            "uom": "Nos",
+            "item_id": "ITEM-001",
+            "qty": 10,
+            "decision": "Pending",
+            "accepted_qty": 0,
+            "rejected_qty": 0,
+            "reason": ""
+          }
+        ]
       }
-    ],
-    "status": "Success"
+    ]
   }
 }
 ```
 
 No pending loads:
+
 ```json
 {
   "message": {
-    "loads": [],
-    "status": "Success"
+    "status": "Success",
+    "loads": []
   }
 }
 ```
+
+`item_id` equals the Item document name / `item_code`. Barcodes match the row UOM;
+blank barcode UOM means stock UOM, and no matching barcode returns `null`.
+`qty` is the remaining quantity awaiting review. Review counts and quantities start at zero.
+`Pending` is a download state and cannot be sent as a confirmation decision.
 
 ### 4. Confirm load
 
 `POST /api/method/retail.api.van_sales.confirm_load`
 
-Request:
+The following are alternative examples for the same pending 10 Nos; submit only one.
+`requestid` identifies the action; `load_requestid` identifies the Material Request.
+
+**Fully accepted — item-level request**
+
 ```json
 {
-  "requestid": "VAN01-LOAD-001",
+  "requestid": "VAN01-LOAD-10-0",
   "load_requestid": "MAT-MR-2026-00001",
   "driverid": "DRV-00001",
-  "sessionid": "VS-2026-00001"
+  "sessionid": "VS-2026-00001",
+  "items": [
+    {
+      "request_itemid": "a1b2c3d4e5",
+      "item_code": "ITEM-001",
+      "item_name": "Drinking Water 500ml",
+      "barcode": "6291234567890",
+      "uom": "Nos",
+      "decision": "Accepted",
+      "accepted_qty": 10,
+      "rejected_qty": 0,
+      "reason": ""
+    }
+  ]
 }
 ```
+
 Response:
+
 ```json
 {
   "message": {
+    "status": "Accepted",
+    "stock_entry": "MAT-STE-2026-00001",
     "docstatus": 1,
-    "status": "Posted",
-    "stock_entry": "MAT-STE-2026-00001"
+    "accepted_items": 1,
+    "rejected_items": 0,
+    "total_accepted_qty": 10,
+    "total_rejected_qty": 0,
+    "items": [
+      {
+        "request_itemid": "a1b2c3d4e5",
+        "item_code": "ITEM-001",
+        "item_name": "Drinking Water 500ml",
+        "barcode": "6291234567890",
+        "uom": "Nos",
+        "decision": "Accepted",
+        "accepted_qty": 10,
+        "rejected_qty": 0,
+        "reason": "",
+        "qty": 10
+      }
+    ]
   }
 }
 ```
-Transfers the approved load into the van warehouse. For tracked stock, optionally send `items: [{"request_itemid":"<load row ID>","batch_no":"<batch>","serial_no":"<serial1>\n<serial2>"}]`; quantities still come from the ERP request. `load_requestid` identifies the ERP load request; `requestid` identifies this confirmation action.
+
+**Fully rejected — item-level request**
+
+```json
+{
+  "requestid": "VAN01-LOAD-0-10",
+  "load_requestid": "MAT-MR-2026-00001",
+  "driverid": "DRV-00001",
+  "sessionid": "VS-2026-00001",
+  "items": [
+    {
+      "request_itemid": "a1b2c3d4e5",
+      "item_code": "ITEM-001",
+      "item_name": "Drinking Water 500ml",
+      "barcode": "6291234567890",
+      "uom": "Nos",
+      "decision": "Rejected",
+      "accepted_qty": 0,
+      "rejected_qty": 10,
+      "reason": ""
+    }
+  ]
+}
+```
+
+Response:
+
+```json
+{
+  "message": {
+    "status": "Rejected",
+    "stock_entry": null,
+    "docstatus": null,
+    "accepted_items": 0,
+    "rejected_items": 1,
+    "total_accepted_qty": 0,
+    "total_rejected_qty": 10,
+    "items": [
+      {
+        "request_itemid": "a1b2c3d4e5",
+        "item_code": "ITEM-001",
+        "item_name": "Drinking Water 500ml",
+        "barcode": "6291234567890",
+        "uom": "Nos",
+        "decision": "Rejected",
+        "accepted_qty": 0,
+        "rejected_qty": 10,
+        "reason": "",
+        "qty": 10
+      }
+    ]
+  }
+}
+```
+
+**Partially accepted — item-level request**
+
+```json
+{
+  "requestid": "VAN01-LOAD-8-2",
+  "load_requestid": "MAT-MR-2026-00001",
+  "driverid": "DRV-00001",
+  "sessionid": "VS-2026-00001",
+  "items": [
+    {
+      "request_itemid": "a1b2c3d4e5",
+      "item_code": "ITEM-001",
+      "item_name": "Drinking Water 500ml",
+      "barcode": "6291234567890",
+      "uom": "Nos",
+      "decision": "Partially Accepted",
+      "accepted_qty": 8,
+      "rejected_qty": 2,
+      "reason": ""
+    }
+  ]
+}
+```
+
+Response:
+
+```json
+{
+  "message": {
+    "status": "Partially Accepted",
+    "stock_entry": "MAT-STE-2026-00001",
+    "docstatus": 1,
+    "accepted_items": 1,
+    "rejected_items": 1,
+    "total_accepted_qty": 8,
+    "total_rejected_qty": 2,
+    "items": [
+      {
+        "request_itemid": "a1b2c3d4e5",
+        "item_code": "ITEM-001",
+        "item_name": "Drinking Water 500ml",
+        "barcode": "6291234567890",
+        "uom": "Nos",
+        "decision": "Partially Accepted",
+        "accepted_qty": 8,
+        "rejected_qty": 2,
+        "reason": "",
+        "qty": 10
+      }
+    ]
+  }
+}
+```
+
+**One-click Accept All request**
+
+```json
+{
+  "requestid": "VAN01-LOAD-ALL-ACCEPTED",
+  "load_requestid": "MAT-MR-2026-00001",
+  "driverid": "DRV-00001",
+  "sessionid": "VS-2026-00001",
+  "decision": "Accepted",
+  "reason": ""
+}
+```
+
+**One-click Reject All request**
+
+```json
+{
+  "requestid": "VAN01-LOAD-ALL-REJECTED",
+  "load_requestid": "MAT-MR-2026-00001",
+  "driverid": "DRV-00001",
+  "sessionid": "VS-2026-00001",
+  "decision": "Rejected",
+  "reason": ""
+}
+```
+
+Bulk actions review every pending row and return the same complete response structure,
+including item decisions, quantities, counts and totals. For mixed decisions send all pending
+rows in one `items` array; each row may be Accepted, Rejected or Partially Accepted.
+
+- `accepted_qty + rejected_qty` must equal the pending quantity in that row's request UOM.
+- Both quantities are required for Partially Accepted. Full decisions may omit them; ERP derives them.
+- Only accepted quantities transfer. All rejected creates no Stock Entry.
+- Reasons are optional. Client item names are display metadata; response identities come from ERP.
+- `accepted_items` counts rows with accepted quantity; `rejected_items` counts rows with rejected quantity. A partial row counts in both.
+- Header quantity totals sum the corresponding row quantities in their listed UOMs. Mixed UOMs are not converted.
+- Do not combine a top-level decision with per-item decisions or quantities.
+- Unknown/duplicate row IDs, omitted decisions, invalid quantities and mismatched decisions are rejected.
+- Optional `batch_no` and `serial_no` belong on item rows and must cover the accepted quantity; native ERP validation applies.
+- Reuse the same `requestid` and identical payload on retries; the saved response includes `duplicate: true`.
+- Reviewed loads disappear from `get_load_stock`. Rejected quantities require a new corrected request; the original request is not cancelled.
+- Review JSON is saved in Material Request's `custom_van_load_review`, including driver, user and timestamp.
+- Legacy requests without decisions accept all. Their response status is now `Accepted` (previously `Posted`).
+
+### ERP-posted loads: download and review
+
+An ERP loading Stock Entry has already moved stock. It is returned in `loads` for
+driver review; confirming it records the decision without another stock transfer.
+Only submitted van Loading transfers belonging to the assigned session/company
+and targeting the assigned van warehouse are included. Reviewed entries are excluded.
+
+Example from retail-test.localhost (DR-4 / VSS-9):
+
+```json
+{
+  "message": {
+    "status": "Success",
+    "loads": [
+      {
+        "requestid": "SE-46",
+        "load_source": "Stock Entry",
+        "stock_entry": "SE-46",
+        "vanid": "Reg8586",
+        "source_warehouse": "Stores - N",
+        "target_warehouse": "Tesla Warehouse - N",
+        "decision": "Pending",
+        "total_items": 1,
+        "accepted_items": 0,
+        "rejected_items": 0,
+        "total_qty": 100,
+        "total_accepted_qty": 0,
+        "total_rejected_qty": 0,
+        "items": [
+          {
+            "request_itemid": "tbps87ucqk",
+            "item_id": "I-1",
+            "item_code": "I-1",
+            "item_name": "Water",
+            "barcode": "w1",
+            "qty": 100,
+            "uom": "Nos",
+            "decision": "Pending",
+            "accepted_qty": 0,
+            "rejected_qty": 0,
+            "reason": ""
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Review request to `confirm_load` (illustrative; not a saved decision):
+
+```json
+{
+  "requestid": "DR4-SE46-REVIEW-001",
+  "load_requestid": "SE-46",
+  "load_source": "Stock Entry",
+  "driverid": "DR-4",
+  "sessionid": "VSS-9",
+  "items": [
+    {
+      "request_itemid": "tbps87ucqk",
+      "item_code": "I-1",
+      "item_name": "Water",
+      "barcode": "w1",
+      "uom": "Nos",
+      "decision": "Partially Accepted",
+      "accepted_qty": 80,
+      "rejected_qty": 20,
+      "reason": ""
+    }
+  ]
+}
+```
+
+Response includes the existing `stock_entry: "SE-46"`, `docstatus: 1`,
+`load_source: "Stock Entry"`, `stock_already_posted: true`, decision rows,
+counts and quantity totals. Even a fully rejected ERP-posted load retains its
+existing Stock Entry reference and docstatus. Rejection records a discrepancy;
+it does not undo the posted movement. Rejected stock stays in the van warehouse
+until an explicit unload/return transfer is posted. Review JSON is stored on
+Stock Entry's `custom_van_load_review`.
+
+For Material Request loads, confirmation still transfers only the accepted quantity.
+The earlier no-transfer/null-Stock-Entry rejection example applies to unposted requests.
 
 ### 5. Unload stock
 
@@ -1315,7 +1651,9 @@ Request:
     {
       "item_code": "I-1",
       "qty": 5,
-      "uom": "Nos"
+      "uom": "Nos",
+      "item_name": "Drinking Water 500ml",
+      "barcode": "6291234567890"
     }
   ]
 }
@@ -1326,11 +1664,22 @@ Response:
   "message": {
     "docstatus": 1,
     "status": "Posted",
-    "stock_entry": "MAT-STE-2026-00002"
+    "stock_entry": "MAT-STE-2026-00002",
+    "items": [
+      {
+        "item_code": "I-1",
+        "item_name": "Drinking Water 500ml",
+        "barcode": "6291234567890",
+        "qty": 5,
+        "uom": "Nos"
+      }
+    ]
   }
 }
 ```
 Transfers stock from the session's van warehouse to the van's configured Loading / Return Warehouse.
+
+Item names and barcodes are resolved from ERP Item records. Barcode matches the row UOM (blank barcode UOM means stock UOM); no match returns `null`.
 
 ### 6. Start session
 
@@ -1916,7 +2265,8 @@ Request:
       "rate": 35,
       "discount_percentage": 0,
       "discount_amount": 0,
-      "rate_includes_vat": 1
+      "rate_includes_vat": 1,
+      "item_name": "Example Item"
     }
   ],
   "payments": [
@@ -1936,7 +2286,9 @@ Response:
     "grand_total": 35.0,
     "invoiceid": "SINV-2026-00001",
     "outstanding_amount": 0.0,
-    "paymentids": ["ACC-PAY-2026-00001"],
+    "paymentids": [
+      "ACC-PAY-2026-00001"
+    ],
     "status": "Posted"
   }
 }
@@ -1965,7 +2317,17 @@ Percentage discount request:
   "action": "submit",
   "apply_discount_on": "Grand Total",
   "additional_discount_percentage": 10,
-  "items": [{"item_code": "I-1", "qty": 10, "uom": "Nos", "rate": 10, "rate_includes_vat": 0}],
+  "items": [
+    {
+      "item_code": "I-1",
+      "qty": 10,
+      "uom": "Nos",
+      "rate": 10,
+      "rate_includes_vat": 0,
+      "item_name": "Drinking Water 500ml",
+      "barcode": "6291234567890"
+    }
+  ],
   "payments": []
 }
 ```
@@ -2037,7 +2399,9 @@ Response:
         "returnable_qty": 9.0,
         "returned_qty": 1.0,
         "sold_qty": 10.0,
-        "uom": "Nos"
+        "uom": "Nos",
+        "item_name": "Drinking Water 500ml",
+        "barcode": "6291234567890"
       }
     ],
     "status": "Success"
@@ -2412,7 +2776,9 @@ Request:
       "invoice_itemid": "abc123",
       "item_code": "I-1",
       "qty": -1,
-      "uom": "Nos"
+      "uom": "Nos",
+      "item_name": "Drinking Water 500ml",
+      "barcode": "6291234567890"
     }
   ]
 }
@@ -2744,3 +3110,81 @@ Sales, return and unload rows accept `batch_no` and newline-separated `serial_no
 Installed on `retail-test.localhost` on 24 November 2026. The five formerly missing `pos_sync` routes resolve over local HTTP and require authentication. Other servers, including the supplied ngrok address, have not been independently verified.
 
 Posting, stock balances, balanced GL entries, invoice/return drafts and submission, collections/refunds, expenses, unloading, duplicate protection and driver ownership are verified using a disposable database/Redis clone. HTTP checks cover native password login, cookie/token requests, compatibility routes and private receipt upload. Only the license-seat check is mocked for synthetic test users; production licensing code/state is unchanged. Existing POS master response keys and catalog contents match the pre-change implementation. Installation preserved business record counts and existing Account permissions.
+
+### Item display fields across Van Sales APIs
+
+Every request `items` row may include optional `item_name` and `barcode`.
+`item_code` (or the endpoint-specific request/invoice row ID) remains authoritative.
+Names sent by the client are display metadata; ERP resolves saved item names for responses.
+Existing barcode validation on sales posting remains unchanged.
+Load confirmations, unload results, invoice detail and returnable item responses include
+ERP item names and UOM-matching barcodes (`null` if none).
+Master/catalog responses retain their existing item identity fields.
+
+
+### Customer availability
+
+Van Sales accepts any enabled Customer readable by the authenticated user.
+`custom_is_van_customer` and `custom_van_driver` do not restrict sales, returns,
+or customer-payment selection. Master-data and credit-customer downloads use all
+permission-visible enabled customers, with credit calculations unchanged.
+Session, van, company, invoice ownership and document posting permissions still apply.
+Creating customers continues to use the existing customer creation defaults.
+
+## General Purchase Invoice draft API
+
+`POST /api/method/retail.api.purchase_invoice.save_purchase_invoice`
+
+Always creates an ERP draft. Existing supplier/item IDs are supported, with optional permission-checked creation of missing suppliers/items in the same request. Supplier/item dropdown APIs, the selected-item detail bundle, all supported save keys and full request examples are documented in [Purchase Invoice API Contract](PURCHASE_INVOICE_API_CONTRACT.md). This API uses native Purchase Invoice permissions and has no Van Sales assignment requirement.
+
+## General Batch create — available
+
+```http
+POST https://<erp-domain>/api/method/retail.api.van_sales.create_batch
+Authorization: token <api_key>:<api_secret>
+Content-Type: application/json
+```
+
+Request (all supported keys):
+
+```json
+{
+  "data": {
+    "requestid": "APP-BATCH-20261211-000001",
+    "batch_id": "BATCH-0001",
+    "item": "<existing ERP Item ID>",
+    "manufacturing_date": "2026-12-11",
+    "expiry_date": "2027-12-11",
+    "stock_uom": "Kg"
+  }
+}
+```
+
+Required: `requestid`, `batch_id`, `item`. `item` is the actual Item ID from the dropdown, not its display name. The item must exist, be enabled, and have batch tracking enabled. Manufacturing and expiry dates are optional; send dates as `YYYY-MM-DD`, or blank/null. Omitted manufacturing date uses the native Batch default (normally today). Explicit manufacturing/expiry dates are preserved. With no expiry supplied, native Item shelf-life rules can calculate an expiry date; the response reports the final stored value. An explicit expiry before manufacturing date is rejected.
+
+`stock_uom` is optional: Batch UOM is always fetched from the Item's stock UOM, as in ERP Quick Entry. If supplied, it must match that stock UOM. No item/UOM creation or stock receipt occurs.
+
+Requires an authenticated ERP user with native Batch Create permission and Item Read permission. This is a general API kept in the existing Van Sales file; no Van Sales role, driver, van, session or POS counter is required.
+
+Response:
+
+```json
+{
+  "message": {
+    "status": "Success",
+    "action": "Created",
+    "batch_no": "BATCH-0001",
+    "batch_id": "BATCH-0001",
+    "item": "<existing ERP Item ID>",
+    "manufacturing_date": "2026-12-11",
+    "expiry_date": "2027-12-11",
+    "stock_uom": "Kg"
+  }
+}
+```
+
+Use returned `batch_no` in the Purchase Invoice row together with `use_serial_batch_fields: 1`. Add the returned record to the app's item-wise Batch cache immediately, or refresh `get_pos_master_data` to download its full master row (`item_code` is the master-export key for the returned `item`).
+
+Retry with the same request ID and identical payload to receive the saved response with `duplicate: true`. Reusing that ID with changed data is rejected. An already-existing Batch ID with a new request ID is rejected by native uniqueness validation; existing batches are never overwritten.
+
+Verified on `retail-test.localhost`: explicit/blank dates, derived stock UOM, creation and identical retries, with test batches rolled back. App/token HTTP flow remains unverified.

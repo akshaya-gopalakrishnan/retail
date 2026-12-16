@@ -137,14 +137,17 @@ doctype_js = {
 	"Item Price": "public/js/forms/item_price_rate_update.js",
 	"Retail Item Rate Audit": "public/js/forms/retail_item_rate_audit.js",
 	"Purchase Order": [
+		"public/js/forms/purchase_packing_search.js",
 		"public/js/forms/foc_qty.js",
 		"public/js/forms/purchase_history.js",
+		"public/js/forms/purchase_invoice_item_panel.js",
 	],
 	"Purchase Receipt": [
 		"public/js/forms/purchase_packing_search.js",
 		"public/js/forms/foc_qty.js",
 		"public/js/forms/purchase_selling_price.js",
 		"public/js/forms/purchase_history.js",
+		"public/js/forms/purchase_invoice_item_panel.js",
 		"public/js/forms/purchase_receipt_quick_entry.js",
 	],
 	"Purchase Invoice": [
@@ -152,6 +155,7 @@ doctype_js = {
 		"public/js/forms/foc_qty.js",
 		"public/js/forms/purchase_selling_price.js",
 		"public/js/forms/purchase_history.js",
+		"public/js/forms/purchase_invoice_item_panel.js",
 		"public/js/forms/purchase_receipt_quick_entry.js",
 	],
 	"Sales Order": ["public/js/forms/purchase_packing_search.js", "public/js/forms/foc_qty.js"],
@@ -161,6 +165,7 @@ doctype_js = {
 	"POS Invoice": ["public/js/forms/foc_qty.js", "public/js/forms/pos_invoice.js"],
 	"Stock Entry": [
 		"public/js/forms/foc_qty.js",
+		"public/js/forms/stock_entry_warehouses.js",
 		"public/js/forms/van_stock_entry.js",
 		"public/js/forms/repack.js",
 	],
@@ -515,6 +520,7 @@ doc_events = {
 		"validate": "retail.domains.transactions.vat.set_vat_rates",
 	},
 	"Stock Entry": {
+		"before_validate": "retail.van_stock.resolve_stock_entry_van_before_validate",
 		"validate": [
 			"retail.van_stock.merge_duplicate_van_stock_rows",
 			"retail.domains.foc.apply_foc_quantities",
@@ -780,6 +786,7 @@ scheduler_events["hourly"].append("retail.domains.item.arabic_name.warm_pos_pack
 # Frappe v15 has no extend_doctype_class. Keep these existing scoped subclasses
 # for receipt immutability/loyalty/posting; replacing them changes business logic.
 override_doctype_class = {  # nosemgrep: frappe-semgrep-rules.rules.override-doctype-class
+	"File": "retail.core_compat.prepared_report_file.RetailFile",
 	"Stock Entry": "retail.repack.RetailStockEntry",
 	"Batch": "retail.batch.RetailBatch",
 	"Serial and Batch Bundle": "retail.serial_batch_bundle.RetailSerialAndBatchBundle",
@@ -1342,3 +1349,33 @@ page_js = {"print": "public/js/printing/numbered_documents.js"}
 
 # Compact Cashier Shift form with expanding notes.
 doctype_js.setdefault("POS Cashier Shift", []).append("public/js/forms/pos_cashier_shift_layout.js")
+
+# General Purchase Invoice draft API retry identity (additive schema only).
+after_migrate.append("retail.api.purchase_invoice.install")
+after_sync.append("retail.api.purchase_invoice.install")
+
+# User mobile controls are independent of Desk roles and sidebar selections.
+after_install.append("retail.mobile_app_settings.install")
+after_migrate.append("retail.mobile_app_settings.install")
+auth_hooks.append("retail.mobile_app_settings.guard_request")
+doctype_js["User"].append("public/js/forms/mobile_app_settings.js")
+doc_events["User"]["validate"].append("retail.mobile_app_settings.validate_user")
+doc_events["User"]["on_update"].append("retail.mobile_app_settings.user_updated")
+
+# Resolve display packing names before FOC copies rows and core validates stock quantities.
+_import_packing_handlers = doc_events["Purchase Invoice"].get("before_validate", [])
+if isinstance(_import_packing_handlers, str):
+    _import_packing_handlers = [_import_packing_handlers]
+doc_events["Purchase Invoice"]["before_validate"] = [
+    "retail.domains.purchase.import_packing.resolve_import_packing",
+    *_import_packing_handlers,
+]
+
+# Unified diagnostics for app APIs, after existing response formatting/log hooks.
+after_request.append("retail.apps_log.after_request")
+after_install.append("retail.apps_log.install")
+after_migrate.append("retail.apps_log.install")
+after_install.append("retail.api.stock_reconciliation.install")
+after_migrate.append("retail.api.stock_reconciliation.install")
+after_install.append("retail.api.stock_adjustment.install")
+after_migrate.append("retail.api.stock_adjustment.install")

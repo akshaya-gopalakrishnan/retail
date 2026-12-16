@@ -133,8 +133,8 @@ def _rows(value, label, *, empty=False):
 	return [frappe._dict(r) for r in value]
 
 
-def _post(operation, p, handler):
-	_require()
+def _post(operation, p, handler, *, authorize=None):
+	(authorize or _require)()
 	requestid = p.get("requestid")
 	if not isinstance(requestid, str) or not requestid.strip() or len(requestid) > 140:
 		frappe.throw("requestid is required (maximum 140 characters). Reuse it on retries.")
@@ -182,6 +182,8 @@ def driver_login(userid=None, password=None):
 		if manager.login() is False:
 			return dict(status="AuthenticationRequired", detail="Complete ERP password reset or two-factor authentication.")
 		try:
+			from retail.mobile_app_settings import require_workspace
+			require_workspace("Van Sales")
 			ctx = _context(frappe._dict())
 		except Exception:
 			manager.logout()
@@ -292,14 +294,13 @@ def end_session(data=None, **kwargs):
 def _customer(ctx, name):
 	doc = frappe.get_doc("Customer", name)
 	doc.check_permission("read")
-	if not doc.get("custom_is_van_customer") or doc.get("custom_van_driver") != ctx.driver.name or doc.disabled:
-		frappe.throw("Customer is not assigned to this driver.", frappe.PermissionError)
+	if doc.disabled:
+		frappe.throw("Customer is disabled.", frappe.PermissionError)
 	return doc
 
 
 def _customers(ctx):
-	return frappe.get_list("Customer", filters={"custom_is_van_customer": 1,
-		"custom_van_driver": ctx.driver.name, "disabled": 0},
+	return frappe.get_list("Customer", filters={"disabled": 0},
 		fields=["name", "customer_name", "customer_group", "territory", "mobile_no", "email_id", "tax_id", "modified"], limit_page_length=0)
 
 
@@ -332,6 +333,96 @@ def upsert_customer(data=None, **kwargs):
 		doc.save()
 		return dict(status="Success", action="Updated" if name else "Created", customerid=doc.name, driverid=ctx.driver.name)
 	return _post("upsert_customer", p, handler)
+
+
+
+def _require_supplier_create():
+	if frappe.session.user == "Guest":
+		frappe.throw("Authentication is required.", frappe.AuthenticationError)
+	frappe.has_permission("Supplier", "create", throw=True)
+
+
+@frappe.whitelist(methods=["POST"])
+def create_supplier(data=None, **kwargs):
+	p = _payload(data, **kwargs)
+	def handler():
+		values = {}
+		for field in ("supplier_name", "tax_id", "supplier_type", "address_line1", "city"):
+			value = p.get(field)
+			if value is not None and not isinstance(value, str):
+				frappe.throw(f"{field} must be a string.")
+			values[field] = (value or "").strip()
+		supplier_type = values["supplier_type"] or "Company"
+		if supplier_type not in ("Company", "Individual", "Partnership"):
+			frappe.throw("supplier_type must be Company, Individual or Partnership.")
+		doc = frappe.new_doc("Supplier")
+		doc.supplier_name = values["supplier_name"] or "Supplier " + frappe.generate_hash(length=12)
+		doc.supplier_type = supplier_type
+		doc.tax_id = values["tax_id"]
+		doc.insert()
+		addressid = None
+		if values["address_line1"] or values["city"]:
+			address = frappe.new_doc("Address")
+			address.address_title = doc.name
+			address.address_type = "Billing"
+			address.address_line1 = values["address_line1"]
+			address.city = values["city"]
+			address.is_primary_address = 1
+			address.append("links", dict(link_doctype="Supplier", link_name=doc.name))
+			# Only this API permits partial addresses; keep the supplied blanks.
+			address.insert(ignore_permissions=True, ignore_mandatory=True)
+			addressid = address.name
+		return dict(status="Success", action="Created", supplierid=doc.name,
+			supplier_name=doc.supplier_name, tax_id=doc.tax_id, supplier_type=doc.supplier_type,
+			addressid=addressid, address_line1=values["address_line1"], city=values["city"])
+	return _post("create_supplier", p, handler, authorize=_require_supplier_create)
+
+
+
+def _require_batch_create():
+	if frappe.session.user == "Guest":
+		frappe.throw("Authentication is required.", frappe.AuthenticationError)
+	frappe.has_permission("Batch", "create", throw=True)
+
+
+@frappe.whitelist(methods=["POST"])
+def create_batch(data=None, **kwargs):
+	"""Create an existing Item's Batch using native validation and stock UOM."""
+	p = _payload(data, **kwargs)
+	unknown = set(p) - {"requestid", "batch_id", "item", "manufacturing_date", "expiry_date", "stock_uom"}
+	if unknown:
+		frappe.throw("Unsupported keys: " + ", ".join(sorted(unknown)))
+	def handler():
+		from datetime import date
+		for field in ("batch_id", "item"):
+			if not isinstance(p.get(field), str) or not p[field].strip():
+				frappe.throw(f"{field} is required.")
+		item = frappe.get_doc("Item", p.item.strip())
+		item.check_permission("read")
+		if item.disabled or not item.has_batch_no:
+			frappe.throw("Select an enabled Item with batch tracking.")
+		if p.get("stock_uom") and p.stock_uom != item.stock_uom:
+			frappe.throw("Batch UOM must match the Item's stock UOM.")
+		doc = frappe.new_doc("Batch")
+		doc.batch_id = p.batch_id.strip()
+		doc.item = item.name
+		doc.stock_uom = item.stock_uom
+		for field in ("manufacturing_date", "expiry_date"):
+			if field in p:
+				value = p[field]
+				if value not in (None, ""):
+					try:
+						value = date.fromisoformat(value).isoformat()
+					except (TypeError, ValueError):
+						frappe.throw(f"{field} must use YYYY-MM-DD.")
+				doc.set(field, value or None)
+		if doc.manufacturing_date and doc.expiry_date and getdate(doc.expiry_date) < getdate(doc.manufacturing_date):
+			frappe.throw("Expiry Date cannot be earlier than Manufacturing Date.")
+		doc.insert()
+		return dict(status="Success", action="Created", batch_no=doc.name, batch_id=doc.batch_id,
+			item=doc.item, manufacturing_date=doc.manufacturing_date,
+			expiry_date=doc.expiry_date, stock_uom=doc.stock_uom)
+	return _post("create_batch", p, handler, authorize=_require_batch_create)
 
 
 def _settings(ctx):
@@ -388,7 +479,7 @@ def get_van_master_data(data=None, **kwargs):
 	stamp = now_datetime()  # Cursor precedes reads, so concurrent edits are resent next time.
 	catalog = _catalog_master_data(ctx.warehouse, p.get("modified_after"))
 	catalog["item_prices"] = [r for r in catalog["item_prices"] if r.price_list == settings.selling_price_list]
-	customers = _customers(ctx)  # Full assigned-customer snapshot, including after reassignment.
+	customers = _customers(ctx)  # Full permission-filtered snapshot of enabled customers.
 	return with_item_identity(dict(status="Success", server_time=stamp, server_timezone=get_system_timezone(),
 		organizationid=ctx.company, driverid=ctx.driver.name, vanid=ctx.van.name, warehouse=ctx.warehouse,
 		currency=ctx.currency, sessionid=ctx.session.name if ctx.session else None, **settings,
@@ -432,7 +523,7 @@ def get_sales_invoice_data(data=None, **kwargs):
 	ctx = _context(p, active=True)
 	if p.get("invoiceid"):
 		doc = _invoice(ctx, p.invoiceid, is_return=False)
-		return dict(status="Success", invoice=doc.as_dict())
+		return dict(status="Success", invoice=_van_document_identity(doc))
 	return dict(status="Success", organizationid=ctx.company, currency=ctx.currency, warehouse=ctx.warehouse,
 		**_settings(ctx), modes_of_payment=_modes(ctx), invoices=_invoices(ctx))
 
@@ -496,6 +587,8 @@ def post_sale(data=None, **kwargs):
 		action = _action(p)
 		if action == "draft" and payments:
 			frappe.throw("Payments can only be posted with a submitted sale.")
+		# Trusted driver-scoped endpoint; retain native create/submit permissions.
+		doc.flags.allow_external_pos_sales_invoice = True
 		doc.save()
 		if action == "submit":
 			doc.submit()
@@ -540,14 +633,14 @@ def get_sales_return_data(data=None, **kwargs):
 	ctx = _context(p, active=True)
 	if p.get("returnid"):
 		doc = _invoice(ctx, p.returnid, is_return=True)
-		return dict(status="Success", return_invoice=doc.as_dict())
+		return dict(status="Success", return_invoice=_van_document_identity(doc))
 	if not p.get("invoiceid"):
 		return dict(status="Success", returns=_invoices(ctx, returns=True))
 	doc = _invoice(ctx, p.invoiceid, is_return=False, submitted=True)
 	returned = _returned_quantities(doc.name)
-	return dict(status="Success", invoiceid=doc.name, customerid=doc.customer, items=[dict(
+	return dict(status="Success", invoiceid=doc.name, customerid=doc.customer, items=[_van_item_identity(dict(
 		invoice_itemid=r.name, item_code=r.item_code, sold_qty=r.qty, returned_qty=returned.get(r.name, 0),
-		returnable_qty=max(0, flt(r.qty) - returned.get(r.name, 0)), uom=r.uom, rate=r.rate) for r in doc.items])
+		returnable_qty=max(0, flt(r.qty) - returned.get(r.name, 0)), uom=r.uom, rate=r.rate)) for r in doc.items])
 
 
 def _returned_quantities(invoiceid):
@@ -605,6 +698,7 @@ def post_sales_return(data=None, **kwargs):
 				doc.set(field, mapped.get(field))
 		else:
 			doc = mapped
+		doc.flags.allow_external_pos_sales_invoice = True
 		doc.save()
 		if _action(p) == "submit":
 			doc.submit()
@@ -724,10 +818,155 @@ def get_load_stock(data=None, **kwargs):
 	loads = []
 	for name in requests:
 		doc = frappe.get_doc("Material Request", name)
+		if doc.get("custom_van_load_review"):
+			continue
 		items = [dict(request_itemid=r.name, item_code=r.item_code, qty=max(0, flt(r.qty) - flt(r.ordered_qty) / flt(r.conversion_factor or 1)), uom=r.uom) for r in doc.items if flt(r.stock_qty) > flt(r.ordered_qty)]
+		for row in items:
+			row.update(decision="Pending", accepted_qty=0, rejected_qty=0, reason="")
+			item = frappe.get_cached_doc("Item", row["item_code"])
+			row["item_id"] = item.name
+			row["item_name"] = item.item_name
+			row["barcode"] = next((b.barcode for b in item.barcodes
+				if (b.uom or item.stock_uom) == row["uom"]), None)
 		if items:
-			loads.append(dict(requestid=name, vanid=ctx.van.name, source_warehouse=_source_warehouse(ctx), target_warehouse=ctx.warehouse, items=items))
+			loads.append(dict(requestid=name, load_source="Material Request", vanid=ctx.van.name, source_warehouse=_source_warehouse(ctx), target_warehouse=ctx.warehouse,
+				decision="Pending", total_items=len(items), accepted_items=0, rejected_items=0,
+				total_qty=sum(r["qty"] for r in items), total_accepted_qty=0, total_rejected_qty=0, items=items))
+	# ERP can load a van directly with a submitted Stock Entry, without a request.
+	entries = frappe.get_list("Stock Entry", filters={"custom_is_van_stock_entry": 1,
+		"custom_van_session": ctx.session.name, "company": ctx.company, "docstatus": 1,
+		"purpose": "Material Transfer", "custom_van_stock_entry_type": "Loading"},
+		pluck="name", limit_page_length=0)
+	for name in entries:
+		doc = frappe.get_doc("Stock Entry", name)
+		if doc.get("custom_van_load_review"):
+			continue
+		# Entries posted by confirm_load already have their driver's review.
+		if any(r.material_request and frappe.db.get_value("Material Request",
+			r.material_request, "custom_van_load_review") for r in doc.items):
+			continue
+		items = []
+		for r in doc.items:
+			if r.t_warehouse != ctx.warehouse or flt(r.qty) <= 0:
+				continue
+			row = dict(request_itemid=r.name, item_id=r.item_code, item_code=r.item_code,
+				qty=r.qty, uom=r.uom, decision="Pending", accepted_qty=0, rejected_qty=0, reason="")
+			items.append(_van_item_identity(row))
+		if items:
+			sources = {r.s_warehouse for r in doc.items if r.t_warehouse == ctx.warehouse}
+			loads.append(dict(requestid=name, load_source="Stock Entry", stock_entry=name,
+				vanid=ctx.van.name, source_warehouse=next(iter(sources)) if len(sources) == 1 else None,
+				target_warehouse=ctx.warehouse, decision="Pending", total_items=len(items),
+				accepted_items=0, rejected_items=0, total_qty=sum(r["qty"] for r in items),
+				total_accepted_qty=0, total_rejected_qty=0, items=items))
 	return dict(status="Success", loads=loads)
+
+
+def _van_item_identity(row):
+	"""Resolve display fields from ERP without trusting client item names."""
+	item = frappe.get_cached_doc("Item", row["item_code"])
+	row["item_name"] = item.item_name
+	row["barcode"] = next((b.barcode for b in item.barcodes
+		if (b.uom or item.stock_uom) == (row.get("uom") or item.stock_uom)), None)
+	return row
+
+
+def _van_document_identity(doc):
+	result = doc.as_dict()
+	for row in result.get("items", []):
+		_van_item_identity(row)
+	return result
+
+
+def _load_decisions(p, pending):
+	bulk = p.get("decision")
+	rows = _rows(p.get("items", []), "items", empty=True)
+	if bulk and any(r.get("decision") or "accepted_qty" in r or "rejected_qty" in r for r in rows):
+		frappe.throw("Send either a whole-load decision or item decisions.")
+	if bulk and bulk not in ("Accepted", "Rejected"):
+		frappe.throw("decision must be Accepted or Rejected.")
+	by_id = {}
+	for row in rows:
+		key = row.get("request_itemid")
+		if key not in pending or key in by_id:
+			frappe.throw("Unknown or duplicate request_itemid.")
+		by_id[key] = row
+	# Preserve older clients that confirm a whole load without decisions.
+	individual = not bulk and any(r.get("decision") or "accepted_qty" in r or "rejected_qty" in r for r in rows)
+	if individual and set(by_id) != set(pending):
+		frappe.throw("A decision is required for every pending item.")
+	result = []
+	for key in pending:
+		row = by_id.get(key, {})
+		decision = row.get("decision") if individual else (bulk or "Accepted")
+		if decision not in ("Accepted", "Rejected", "Partially Accepted"):
+			frappe.throw("Item decision must be Accepted, Rejected or Partially Accepted.")
+		qty = pending[key]
+		has_quantities = "accepted_qty" in row or "rejected_qty" in row
+		if has_quantities:
+			if "accepted_qty" not in row or "rejected_qty" not in row:
+				frappe.throw("Send both accepted_qty and rejected_qty.")
+			try:
+				accepted_qty = float(row["accepted_qty"])
+				rejected_qty = float(row["rejected_qty"])
+			except (TypeError, ValueError, OverflowError):
+				frappe.throw("Accepted and rejected quantities must be finite non-negative numbers.")
+			if any(isinstance(row[k], bool) for k in ("accepted_qty", "rejected_qty")) or not all(math.isfinite(v) and v >= 0 for v in (accepted_qty, rejected_qty)):
+				frappe.throw("Accepted and rejected quantities must be finite non-negative numbers.")
+			if abs(accepted_qty + rejected_qty - qty) > 0.000000001:
+				frappe.throw("accepted_qty + rejected_qty must equal the pending quantity in the request UOM.")
+		else:
+			if decision == "Partially Accepted":
+				frappe.throw("Partially Accepted requires accepted_qty and rejected_qty.")
+			accepted_qty = qty if decision == "Accepted" else 0
+			rejected_qty = qty - accepted_qty
+		calculated = "Partially Accepted" if accepted_qty > 0 and rejected_qty > 0 else ("Accepted" if accepted_qty > 0 else "Rejected")
+		if calculated != decision:
+			frappe.throw("Item decision does not match accepted_qty and rejected_qty.")
+		reason = row.get("reason", p.get("reason", ""))
+		if reason is None:
+			reason = ""
+		if not isinstance(reason, str):
+			frappe.throw("reason must be text.")
+		result.append(dict(request_itemid=key, decision=decision, qty=qty,
+			accepted_qty=accepted_qty, rejected_qty=rejected_qty, reason=reason))
+	return result
+
+
+def _review_posted_load(p, ctx, name):
+	"""Review stock already posted by ERP; never post the same load twice."""
+	frappe.db.sql("select name from `tabStock Entry` where name=%s for update", name)
+	doc = frappe.get_doc("Stock Entry", name)
+	doc.check_permission("read")
+	if (doc.docstatus != 1 or doc.company != ctx.company or
+		doc.get("custom_van_session") != ctx.session.name or
+		not doc.get("custom_is_van_stock_entry") or doc.purpose != "Material Transfer" or
+		doc.get("custom_van_stock_entry_type") != "Loading"):
+		frappe.throw("A submitted ERP loading entry assigned to this session is required.", frappe.PermissionError)
+	if doc.get("custom_van_load_review"):
+		frappe.throw("This load has already been reviewed. Reuse the original requestid for retries.")
+	rows = {r.name: r for r in doc.items if r.t_warehouse == ctx.warehouse and flt(r.qty) > 0}
+	if not rows:
+		frappe.throw("This load has no items for the assigned van warehouse.")
+	if any(r.material_request and frappe.db.get_value("Material Request", r.material_request,
+		"custom_van_load_review") for r in rows.values()):
+		frappe.throw("This load has already been reviewed through its Material Request.")
+	decisions = _load_decisions(p, {key: flt(row.qty) for key, row in rows.items()})
+	for decision in decisions:
+		row = rows[decision["request_itemid"]]
+		decision.update(item_code=row.item_code, uom=row.uom)
+		_van_item_identity(decision)
+	accepted_qty = sum(r["accepted_qty"] for r in decisions)
+	rejected_qty = sum(r["rejected_qty"] for r in decisions)
+	status = "Partially Accepted" if accepted_qty and rejected_qty else ("Accepted" if accepted_qty else "Rejected")
+	result = dict(status=status, stock_entry=doc.name, docstatus=doc.docstatus,
+		load_source="Stock Entry", stock_already_posted=True,
+		accepted_items=sum(r["accepted_qty"] > 0 for r in decisions),
+		rejected_items=sum(r["rejected_qty"] > 0 for r in decisions),
+		total_accepted_qty=accepted_qty, total_rejected_qty=rejected_qty, items=decisions)
+	doc.db_set("custom_van_load_review", frappe.as_json(dict(**result,
+		driverid=ctx.driver.name, user=frappe.session.user, reviewed_at=str(now_datetime()))))
+	return result
 
 
 @frappe.whitelist(methods=["POST"])
@@ -739,14 +978,48 @@ def confirm_load(data=None, **kwargs):
 		name = p.get("load_requestid")
 		if not name:
 			frappe.throw("load_requestid is required.")
+		source = p.get("load_source")
+		if source not in (None, "Material Request", "Stock Entry"):
+			frappe.throw("load_source must be Material Request or Stock Entry.")
+		if source == "Stock Entry" or (not source and not frappe.db.exists("Material Request", name) and frappe.db.exists("Stock Entry", name)):
+			return _review_posted_load(p, ctx, name)
 		frappe.db.sql("select name from `tabMaterial Request` where name=%s for update", name)
 		request = frappe.get_doc("Material Request", name)
 		request.check_permission("read")
 		if not request.get("custom_is_van_stock_request") or request.custom_van_session != ctx.session.name or request.company != ctx.company or request.docstatus != 1 or request.material_request_type != "Material Transfer" or request.status in {"Stopped", "Cancelled"}:
 			frappe.throw("A submitted load request assigned to this session is required.", frappe.PermissionError)
+		if request.get("custom_van_load_review"):
+			frappe.throw("This load has already been reviewed. Reuse the original requestid for retries.")
+		pending = {r.name: (flt(r.stock_qty) - flt(r.ordered_qty)) / flt(r.conversion_factor or 1)
+			for r in request.items if flt(r.stock_qty) > flt(r.ordered_qty)}
+		if not pending:
+			frappe.throw("This load request has already been transferred.")
+		decisions = _load_decisions(p, pending)
+		request_rows = {r.name: r for r in request.items}
+		for decision in decisions:
+			row = request_rows[decision["request_itemid"]]
+			decision.update(item_code=row.item_code, uom=row.uom)
+			_van_item_identity(decision)
+		accepted = {r["request_itemid"]: r["accepted_qty"] for r in decisions if r["accepted_qty"] > 0}
+		rejected_count = sum(r["rejected_qty"] > 0 for r in decisions)
+		total_accepted_qty = sum(r["accepted_qty"] for r in decisions)
+		total_rejected_qty = sum(r["rejected_qty"] for r in decisions)
+		status = "Partially Accepted" if accepted and rejected_count else ("Accepted" if accepted else "Rejected")
+		review = dict(status=status, driverid=ctx.session.driver, user=frappe.session.user,
+			reviewed_at=str(now_datetime()), items=decisions)
+		if not accepted:
+			request.db_set("custom_van_load_review", frappe.as_json(review))
+			return dict(status=status, stock_entry=None, docstatus=None,
+				accepted_items=0, rejected_items=rejected_count,
+				total_accepted_qty=total_accepted_qty, total_rejected_qty=total_rejected_qty, items=decisions)
 		target = frappe.new_doc("Stock Entry")
 		target.update(dict(custom_is_van_stock_entry=1, custom_van_session=ctx.session.name))
 		doc = make_stock_entry(request.name, target_doc=target)
+		doc.set("items", [r for r in doc.items if r.material_request_item in accepted])
+		for idx, row in enumerate(doc.items, 1):
+			row.idx = idx
+			row.qty = accepted[row.material_request_item]
+			row.transfer_qty = row.qty * flt(row.conversion_factor or 1)
 		if not doc.items:
 			frappe.throw("This load request has already been transferred.")
 		source = _source_warehouse(ctx)
@@ -756,7 +1029,7 @@ def confirm_load(data=None, **kwargs):
 		for row in doc.items:
 			row.s_warehouse = source
 			row.t_warehouse = ctx.warehouse
-		# Tracked loads require explicit selections by request row, never client quantities.
+		# Tracked selections must cover only the accepted quantity; native ERP validates them.
 		tracking = {r.get("request_itemid"): r for r in _rows(p.get("items", []), "items", empty=True)}
 		for row in doc.items:
 			for field in ("serial_no", "batch_no"):
@@ -765,7 +1038,11 @@ def confirm_load(data=None, **kwargs):
 					row.use_serial_batch_fields = 1
 		doc.save()
 		doc.submit()
-		return dict(status="Posted", stock_entry=doc.name, docstatus=doc.docstatus)
+		review["stock_entry"] = doc.name
+		request.db_set("custom_van_load_review", frappe.as_json(review))
+		return dict(status=status, stock_entry=doc.name, docstatus=doc.docstatus,
+			accepted_items=len(accepted), rejected_items=rejected_count,
+			total_accepted_qty=total_accepted_qty, total_rejected_qty=total_rejected_qty, items=decisions)
 	return _post("confirm_load", p, handler)
 
 
@@ -788,7 +1065,14 @@ def unload_stock(data=None, **kwargs):
 			doc.append("items", fields)
 		doc.save()
 		doc.submit()
-		return dict(status="Posted", stock_entry=doc.name, docstatus=doc.docstatus)
+		items = []
+		for row in doc.items:
+			item = frappe.get_cached_doc("Item", row.item_code)
+			barcode = next((b.barcode for b in item.barcodes
+				if (b.uom or item.stock_uom) == row.uom), None)
+			items.append(dict(item_code=row.item_code, item_name=item.item_name,
+				barcode=barcode, qty=row.qty, uom=row.uom))
+		return dict(status="Posted", stock_entry=doc.name, docstatus=doc.docstatus, items=items)
 	return _post("unload_stock", p, handler)
 
 

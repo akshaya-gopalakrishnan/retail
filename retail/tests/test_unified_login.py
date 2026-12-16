@@ -11,11 +11,15 @@ from retail.api import auth
 
 class TestUnifiedLogin(TestCase):
     def setUp(self):
+        self.mobile = patch("retail.mobile_app_settings.selection", return_value=None)
+        self.mobile.start()
+        self.addCleanup(self.mobile.stop)
         def fail(message, exc=frappe.ValidationError, **kwargs):
             raise exc(message)
         self.throw = patch.object(frappe, 'throw', side_effect=fail)
-        self.sidebar = patch.object(auth, 'get_retail_sidebar_permissions', return_value={'Sales': True, 'Sales Orders': True})
-        self.sidebar.start()
+        self.sidebar = patch("retail.mobile_app_settings.get_permissions", return_value={
+            "Trading": {"status": "enabled", "menus": {"Customers": "disabled", "Sales Order": "enabled"}}})
+        self.sidebar_mock = self.sidebar.start()
         self.addCleanup(self.sidebar.stop)
         self.throw.start()
         self.addCleanup(self.throw.stop)
@@ -85,7 +89,7 @@ class TestUnifiedLogin(TestCase):
                 if allowed:
                     self.assertEqual(result['sales_person_id'], 'SP-1')
                     self.assertEqual(result['roles'], ['Sales User'])
-                    self.assertEqual(result['permissions'], {'Sales': True, 'Sales Orders': True})
+                    self.assertEqual(result['permissions'], self.sidebar_mock.return_value)
 
     def test_module_metadata_does_not_block_effective_permissions(self):
         from retail import login_sales_person

@@ -56,6 +56,25 @@ class TestVanSyncLog(TestCase):
             return dict(zip(args['fields'],args['values'][0])),db,response
         return None,db,response
 
+    def test_permission_reason_survives_public_error_formatting(self):
+        from retail import permission_messages
+        frappe.local.form_dict = frappe._dict()
+        reason = 'Customer is disabled.'
+        request = Request(EnvironBuilder(path='/api/method/retail.api.van_sales.post_sale',
+            method='POST', json={}).get_environ())
+        response = Response(json.dumps(dict(exc_type='PermissionError',
+            _server_messages=json.dumps([json.dumps(dict(message=reason))]))),
+            content_type='application/json', status=403)
+        with patch.object(frappe.local, 'flags', frappe._dict(), create=True), \
+             patch.object(permission_messages, '_', side_effect=lambda value: value), \
+             patch.object(permission_messages, 'is_super_admin', return_value=False), \
+             patch.object(permission_messages, 'company_administrator_can_help', return_value=False):
+            permission_messages.after_request(response, request)
+            self.assertNotIn(reason, response.get_data(as_text=True))
+            saved, db, _ = self.record('retail.api.van_sales.post_sale', {}, response.get_json(), 403)
+            self.assertEqual(saved['error_message'], reason)
+            db.commit.assert_called_once()
+
     def test_failed_guest_login_is_logged_and_credentials_are_redacted(self):
         saved,db,response=self.record('retail.api.van_sales.driver_login',
             dict(userid='driver@example.com',password='do-not-store'),

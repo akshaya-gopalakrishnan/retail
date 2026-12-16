@@ -855,6 +855,8 @@
 	// Share identical reads only while they are in flight. The next edit always
 	// reads fresh data; rejected requests must also be retried normally.
 	window.retail.transaction_items.purchaseRead = function (frm, request) {
+		const prepared = frm.__retail_active_pi_panel?.lookup(request);
+		if (prepared) return prepared;
 		if (!["Purchase Order", "Purchase Receipt", "Purchase Invoice", "Sales Invoice"].includes(frm?.doc?.doctype)) return frappe.call(request);
 		const action = frm.__retail_purchase_action;
 		const pending = action?.reads || (frm.__retail_purchase_reads ||= new Map());

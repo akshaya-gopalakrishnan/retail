@@ -87,7 +87,8 @@ def login(usr=None, pwd=None):
                               warehouse=ctx.warehouse,
                               organizationid=ctx.company,
                               sessionid=ctx.session.name if ctx.session else None)
-            result["permissions"] = get_retail_sidebar_permissions()
+            from retail.mobile_app_settings import get_permissions
+            result["permissions"] = get_permissions()
             return result
         except Exception:
             manager.logout()

@@ -114,10 +114,12 @@ def snapshot_document(doc, method=None):
 
 class IdentityLookup:
     """One request-local cache; batch read only source documents already in report."""
-    def __init__(self, references):
+    def __init__(self, references, *, documents=None, payloads=None, items=None):
         self.lines = {}
-        self.items = {}
+        self.items = items if items is not None else {}
         self.payloads = {}
+        documents = documents or {}
+        payloads = payloads or {}
         by_type = defaultdict(set)
         for doctype, name in references:
             if doctype in CHILDREN and name:
@@ -130,21 +132,35 @@ class IdentityLookup:
                       "qty", "stock_qty", "conversion_factor", "barcode", "warehouse",
                       "pos_invoice", "pos_invoice_item", SNAPSHOT]
             fields = [f for f in wanted if f in ("name", "parent", "idx") or meta.has_field(f)]
-            for line in frappe.get_all(child, filters={"parent": ["in", sorted(names)],
-                    "parenttype": doctype}, fields=fields, order_by="parent, idx"):
+            available = {name: documents[(doctype, name)] for name in names if (doctype, name) in documents}
+            missing = sorted(names - available.keys())
+            lines = [frappe._dict({field: line.get(field) for field in fields})
+                for doc in available.values() for line in doc.items]
+            if missing:
+                lines.extend(frappe.get_all(child, filters={"parent": ["in", missing],
+                    "parenttype": doctype}, fields=fields, order_by="parent, idx"))
+            for line in lines:
                 self.lines.setdefault((doctype, line.parent), []).append(line)
                 if line.get("item_code"):
                     item_codes.add(line.item_code)
             if frappe.get_meta(doctype).has_field("custom_pos_completed_payload"):
-                for parent in frappe.get_all(doctype, filters={"name": ["in", sorted(names)]},
-                        fields=["name", "custom_pos_completed_payload"]):
+                for name, doc in available.items():
+                    ref = (doctype, name)
+                    values = payloads[ref] if ref in payloads else payload_items(doc.get("custom_pos_completed_payload"))
+                    # Retain only display inputs, not complete sale payloads.
+                    self.payloads[ref] = [{key: row[key] for key in
+                        ("item_code", "uom", "conversion_factor", "barcode", "item_name", "qty") if key in row}
+                        for row in values]
+                for parent in (frappe.get_all(doctype, filters={"name": ["in", missing]},
+                        fields=["name", "custom_pos_completed_payload"]) if missing else []):
                     self.payloads[(doctype, parent.name)] = payload_items(parent.custom_pos_completed_payload)
-        if item_codes:
-            for item in frappe.get_all("Item", filters={"name": ["in", sorted(item_codes)]},
+        missing_items = item_codes - self.items.keys()
+        if missing_items:
+            for item in frappe.get_all("Item", filters={"name": ["in", sorted(missing_items)]},
                     fields=["name", "item_name", "stock_uom"]):
                 item["custom_retail_packing_detail"] = []
                 self.items[item.name] = item
-            for packing in frappe.get_all("Retail Packing Detail", filters={"parent": ["in", sorted(item_codes)],
+            for packing in frappe.get_all("Retail Packing Detail", filters={"parent": ["in", sorted(missing_items)],
                     "parenttype": "Item", "parentfield": "custom_retail_packing_detail"},
                     fields=["parent", "barcode", "packing_name", "uom", "conversion_factor"]):
                 if packing.parent in self.items:
@@ -153,7 +169,8 @@ class IdentityLookup:
         originals = {("POS Invoice", line.get("pos_invoice"))
                      for (doctype, name), lines in self.lines.items() if doctype == "Sales Invoice"
                      for line in lines if line.get("pos_invoice") and line.get("pos_invoice_item")}
-        self.pos_lookup = IdentityLookup(originals) if originals else None
+        self.pos_lookup = IdentityLookup(originals, documents=documents, payloads=payloads,
+            items=self.items) if originals else None
 
     def values(self, reference, line):
         if reference[0] == "Sales Invoice" and line.get("pos_invoice_item"):

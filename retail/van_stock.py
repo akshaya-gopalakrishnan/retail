@@ -188,6 +188,48 @@ def _empty_stock_view_summary():
 	return {"vans": 0, "warehouses": 0, "items": 0, "total_qty": 0}
 
 
+@frappe.whitelist()
+def resolve_stock_entry_van(van, company=None):
+	fleet = frappe.get_doc("Van Fleet", van)
+	fleet.check_permission("read")
+	if fleet.vehicle_status != "Active":
+		frappe.throw(_("Select an active Van."))
+	names = frappe.get_list("Van Session", filters={"van": van, "status": "Open",
+		"docstatus": ["<", 2]}, pluck="name", limit_page_length=2)
+	if len(names) != 1:
+		frappe.throw(_("The selected Van must have exactly one accessible open session. Open a session or resolve duplicate sessions first."))
+	session = frappe.get_doc("Van Session", names[0])
+	session.check_permission("read")
+	if session.van_warehouse != fleet.van_warehouse:
+		frappe.throw(_("The session warehouse does not match the selected Van."))
+	warehouse = frappe.get_doc("Warehouse", session.van_warehouse)
+	warehouse.check_permission("read")
+	if company and company != warehouse.company:
+		frappe.throw(_("The selected Van warehouse belongs to another company."))
+	return dict(custom_van=van, custom_van_session=session.name,
+		custom_van_warehouse=session.van_warehouse, custom_driver=session.driver,
+		custom_driver_name_=session.driver_name)
+
+
+def resolve_stock_entry_van_before_validate(doc, method=None):
+	if not doc.get("custom_is_van_stock_entry") or doc.docstatus == 2:
+		return
+	# Historical submitted entries keep their original assignment.
+	if not doc.is_new() and frappe.db.get_value("Stock Entry", doc.name, "docstatus") == 1:
+		return
+	van = doc.get("custom_van")
+	if not van and doc.get("custom_van_session"):
+		van = frappe.db.get_value("Van Session", doc.custom_van_session, "van")
+	if not van:
+		frappe.throw(_("Select a Van for this Van Stock Entry."))
+	values = resolve_stock_entry_van(van, doc.company)
+	# Preserve explicit session API contracts: do not silently change a mismatched session.
+	if doc.get("custom_van_session") and doc.custom_van_session != values["custom_van_session"]:
+		frappe.throw(_("Van Session does not match the selected Van's open session."))
+	doc.update(values)
+	apply_van_stock_entry_warehouse_defaults(doc)
+
+
 def merge_duplicate_van_stock_rows(doc, method=None):
 	if not getattr(doc, "custom_is_van_stock_entry", 0):
 		return

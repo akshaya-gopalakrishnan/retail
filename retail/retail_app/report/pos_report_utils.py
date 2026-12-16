@@ -302,12 +302,17 @@ def pos_transaction_log(filters):
 	return pos_transaction_columns() + settlement_report_columns(), rows
 
 
-def pos_cost_joins():
+def pos_cost_joins(*, scoped=False, batch=False):
 	"""Prefer posted consolidated costs, retaining legacy direct POS stock entries.
 
 	Aggregate before joining so split ledger entries cannot multiply sales values.
 	A missing cost stays NULL; an actual zero-cost ledger entry stays zero.
 	"""
+	consolidated_scope = "and sii.parent = %(consolidated_invoice)s" if scoped else ""
+	direct_scope = "and voucher_no = %(pos_invoice)s" if scoped else ""
+	if batch:
+		consolidated_scope = "and sii.parent in %(consolidated_invoices)s"
+		direct_scope = "and voucher_no in %(pos_invoices)s"
 	return """
 		left join (
 			select sii.pos_invoice_item, sii.parent,
@@ -317,18 +322,18 @@ def pos_cost_joins():
 			inner join `tabStock Ledger Entry` sle
 				on sle.voucher_detail_no = sii.name and sle.voucher_no = sii.parent
 				and sle.voucher_type = 'Sales Invoice' and sle.is_cancelled = 0
-			where coalesce(sii.pos_invoice_item, '') != ''
+			where coalesce(sii.pos_invoice_item, '') != '' {consolidated_scope}
 			group by sii.pos_invoice_item, sii.parent
 		) consolidated_cost on consolidated_cost.pos_invoice_item = pii.name
 			and consolidated_cost.parent = pi.consolidated_invoice
 		left join (
 			select voucher_detail_no, voucher_no, sum(-stock_value_difference) as cost_amount
 			from `tabStock Ledger Entry`
-			where voucher_type = 'POS Invoice' and is_cancelled = 0
+			where voucher_type = 'POS Invoice' and is_cancelled = 0 {direct_scope}
 			group by voucher_detail_no, voucher_no
 		) direct_cost on direct_cost.voucher_detail_no = pii.name
 			and direct_cost.voucher_no = pi.name
-	"""
+	""".format(consolidated_scope=consolidated_scope, direct_scope=direct_scope)
 
 
 def pos_item_wise_sales(filters):

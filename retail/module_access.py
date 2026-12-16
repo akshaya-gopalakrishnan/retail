@@ -150,6 +150,8 @@ def guard_request():
 	path = path.replace("/api/v1/", "/api/", 1)
 	method = form.get("cmd") or path.split("/method/", 1)[-1]
 	module = None
+	if method in {"retail.api.van_sales.create_supplier", "retail.api.van_sales.create_batch"}:
+		return  # General endpoints enforce their native master create permission.
 	if method in {"retail.api.van_sales.driver_login", "retail.api.pos_sync.driver_login"}:
 		return  # Native login and the endpoint's post-login Van Sales check handle admission.
 	if method.startswith("retail.api.van_sales.") or (

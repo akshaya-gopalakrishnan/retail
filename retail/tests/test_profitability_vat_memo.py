@@ -38,6 +38,8 @@ class TestVatMemo(unittest.TestCase):
             return list(pending) if 'tabRepost Item Valuation' in query else [(gl,)]
         with patch.object(frappe, 'get_list', side_effect=lambda dt, **kw: [n for n, d in enumerate(docs) if not kw['filters'].get('company') or d.company == kw['filters']['company']]), patch.object(
                 frappe, 'get_doc', side_effect=lambda dt, n: docs[n]), patch.object(
+                p, 'iter_report_invoices', side_effect=lambda dt, names: (docs[n] for n in names)), patch.object(
+                p, 'iter_report_inputs', side_effect=lambda docs, memo, **kw: docs), patch.object(
                 frappe, 'get_meta', return_value=SimpleNamespace(has_field=lambda f: True)), patch.object(
                 frappe, 'get_all', side_effect=get_all), patch.object(frappe, 'db',
                 SimpleNamespace(sql=sql, exists=lambda *a, **k: True)), patch.object(
@@ -75,7 +77,7 @@ class TestVatMemo(unittest.TestCase):
             if name == 'missing cost': options['costs'] = {}
             if name in ('failed repost', 'queued/in-progress repost'):
                 statuses = ['Failed'] if name == 'failed repost' else ['Queued', 'In Progress']
-                options['pending'] = [frappe._dict(name=s, status=s) for s in statuses]
+                options['pending'] = [frappe._dict(name=s, status=s, item_code='SKU', warehouse='WH', base_item=None, base_warehouse=None) for s in statuses]
             if name == 'valuation repost': options.update(costs={'ITEM': 80}, gl=80)
             if name == 'stock/GL discrepancy': options['gl'] = 90
             if name.endswith(' filter'):

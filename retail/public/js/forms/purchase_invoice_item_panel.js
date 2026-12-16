@@ -1,0 +1,718 @@
+/* Shared purchase entry panel. Native handlers own document calculations and writes. */
+(() => {
+	if (!window.frappe?.ui?.form || window.retail?.PurchaseInvoiceItemPanel) return;
+	window.retail ||= {};
+	const purchaseDoctypes = ["Purchase Invoice", "Purchase Receipt", "Purchase Order"];
+	const allowed = frm => purchaseDoctypes.includes(frm.doc.doctype) && Number(frm.doc.docstatus) === 0
+		&& !frm.doc.is_return && !frm.doc.is_internal_supplier && frm.perm?.[0]?.write;
+	const editableFields = ["uom", "qty", "custom_foc_qty", "rate", "custom_rate_including_vat",
+		"discount_percentage", "discount_amount", "custom_amount_including_vat", "amount",
+		"custom_upd_sell_price", "custom_new_sell_rate", "custom_new_sell_incl", "batch_no", "serial_no", "schedule_date"];
+	const readMethods = new Set([
+		"retail.domains.purchase.selling_price.get_standard_selling_rate",
+		"retail.domains.purchase.selling_price.get_item_selling_vat_rate",
+		"retail.domains.transactions.vat.get_transaction_item_vat_rate",
+	]);
+	function compactItemSettings(frm) {
+		// Purchase Order already places barcode and target warehouse in separate columns.
+		if (frm.doc.doctype === "Purchase Order") return;
+		const anchor = frm.doc.doctype === "Purchase Invoice" ? "set_warehouse" : "scan_barcode";
+		const section = frm.fields_dict[anchor]?.$wrapper.closest(".form-section");
+		if (!section?.length) return;
+		const columns = section.find(".section-body > .form-column");
+		if (columns.length !== 2) return;
+		const fields = columns.eq(0).children("form").first();
+		const checks = columns.eq(1).children("form").first();
+		if (!fields.length || !checks.length) return;
+		for (const control of Object.values(frm.fields_dict)) {
+			if (!control.$wrapper?.hasClass("frappe-control") ||
+				control.$wrapper.closest(".form-section")[0] !== section[0] ||
+				["Section Break", "Column Break", "Tab Break"].includes(control.df.fieldtype)) continue;
+			control.$wrapper.appendTo(control.df.fieldtype === "Check" ? checks : fields);
+		}
+		section.addClass("retail-pi-item-settings");
+	}
+
+	class ItemPanel {
+		constructor(frm, parent, changed = () => {}) {
+			this.frm = frm;
+			this.documentName = frm.doc.name;
+			this.generation = 0;
+			frappe.router.on("change", () => {
+				const route = frappe.get_route();
+				if (route[0] !== "Form" || route[1] !== frm.doc.doctype || route[2] !== this.documentName)
+					this.clear();
+			});
+			const controller = frm.cscript;
+			if (controller?.update_qty && !controller.__retail_panel_serial_qty) {
+				const original = controller.update_qty;
+				controller.update_qty = function (cdt, cdn) {
+					const row = locals[cdt]?.[cdn];
+					if (row?.__retail_panel_serial_total && flt(row.custom_foc_qty)) {
+						const count = String(row.serial_no || "").split(/\r?\n/).filter(value => value.trim()).length;
+						const total = (flt(row.qty) + flt(row.custom_foc_qty)) * flt(row.conversion_factor || 1);
+						if (count === total) return;
+					}
+					return original.call(this, cdt, cdn);
+				};
+				controller.__retail_panel_serial_qty = true;
+			}
+			this.changed = changed;
+			this.controls = {};
+			this.serialItems = new Map();
+			this.queue = Promise.resolve();
+			this.dirtyFields = new Set();
+			this.wrapper = $('<div class="retail-pi-item-panel"></div>').appendTo(parent);
+			const heading = $('<div class="pi-entry-heading"></div>').appendTo(this.wrapper);
+			$('<svg class="pi-entry-cart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 3h3l3 13h11l3-10H6M9 21h.01M18 21h.01" stroke-linecap="round" stroke-linejoin="round"/></svg>').appendTo(heading);
+			const titleGroup = $('<div class="pi-entry-title-group"></div>').appendTo(heading);
+			const titleLine = $('<div class="pi-entry-title-line"></div>').appendTo(titleGroup);
+			$('<span class="pi-entry-title"></span>').text(__("Quick Item Entry")).appendTo(titleLine);
+			$('<span class="pi-entry-step"></span>').text(__("STEP 1: ITEM ENTRY")).appendTo(titleLine);
+			$('<div class="pi-entry-subtitle"></div>').text(__("Enter item details to add to the items table below")).appendTo(titleGroup);
+			const selectorBox = $('<div class="pi-entry-selector"></div>').appendTo(heading);
+			$('<span aria-hidden="true">✎</span>').appendTo(selectorBox);
+			this.selector = $('<select aria-label="Edit existing item"></select>').appendTo(selectorBox)
+				.on("change", () => this.select(this.selector.val()));
+			this.selector.hide();
+			this.selectorButton = $('<button type="button" class="pi-entry-picker-button" aria-haspopup="dialog" aria-expanded="false"></button>').appendTo(selectorBox);
+			this.picker = $('<div class="pi-entry-picker" role="dialog" hidden></div>').attr("aria-label", __("Find existing purchase item")).appendTo(selectorBox);
+			this.pickerSearch = $('<input type="search" class="form-control" autocomplete="off">')
+				.attr({placeholder: __("Search item / barcode…"), "aria-label": __("Search added items")}).appendTo(this.picker);
+			this.pickerList = $('<div class="pi-entry-picker-list"></div>').appendTo(this.picker);
+			this.selectorButton.on("click", () => {
+				if (!this.picker.prop("hidden")) { this.closePicker(); return; }
+				this.picker.prop("hidden", false); this.selectorButton.attr("aria-expanded", "true");
+				this.pickerSearch.val(""); this.filterPicker(); this.pickerSearch[0].focus({preventScroll: true});
+			});
+			this.pickerSearch.on("input", () => this.filterPicker());
+			this.pickerKeys = event => {
+				if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); this.closePicker(); this.selectorButton[0].focus({preventScroll: true}); }
+				if (["ArrowDown", "ArrowUp"].includes(event.key)) {
+					event.preventDefault(); event.stopPropagation();
+					const buttons = this.pickerList.find("button").toArray();
+					const index = buttons.indexOf(document.activeElement), next = index + (event.key === "ArrowDown" ? 1 : -1);
+					if (next < 0) this.pickerSearch[0].focus({preventScroll: true});
+					else buttons[Math.min(next, buttons.length - 1)]?.focus({preventScroll: true});
+				}
+				if (event.key === "Enter" && event.target === this.pickerSearch[0]) {
+					event.preventDefault(); event.stopPropagation(); this.pickerList.find("button").first().trigger("click");
+				}
+			};
+			this.picker.on("keydown", this.pickerKeys);
+			$(document).on("pointerdown", event => { if (!selectorBox[0].contains(event.target)) this.closePicker(); });
+			this.editor = $('<div class="pi-entry-row"></div>').appendTo(this.wrapper);
+			const searchCell = $('<div class="pi-entry-cell pi-entry-item"></div>').appendTo(this.editor);
+			this.search = this.control(searchCell, {fieldname: "panel_item", fieldtype: "Link", options: "Item", label: __("Item / Barcode"),
+				placeholder: __("Search item / packing"), get_query: () => ({filters: {disabled: 0, is_purchase_item: 1, has_variants: 0}}),
+				onchange: () => {
+					if (this.syncing) return;
+					const code = this.search.get_value();
+					if (code && code !== this.row()?.item_code) this.run(() => this.add({item_code: code}));
+				}});
+			this.decorateInput(this.search, "search");
+			window.retail.purchase_packing_search?.bind(this.search, choice => this.run(() => this.add(choice)));
+			const barcodeLine = $('<div class="pi-entry-barcode-line"></div>').appendTo(searchCell);
+			this.barcode = $('<span class="pi-entry-barcode"></span>').appendTo(barcodeLine);
+			$('<div class="pi-entry-preview-label"></div>').text(__("Calculated Pricing Preview")).appendTo(this.wrapper);
+			this.info = $('<div class="pi-entry-info"></div>').appendTo(this.wrapper);
+			const labels = {qty: "Qty", uom: "UOM", custom_foc_qty: "FOC Qty", rate: "Purchase Excl. VAT",
+				custom_rate_including_vat: "Purchase Incl. VAT",
+				amount: "Amount Excl. VAT", custom_amount_including_vat: "Amount Incl. VAT", custom_vat_amount: "VAT Amount",
+				custom_cur_sell_rate: "Current SP", custom_new_sell_rate: "New SP Excl. VAT", custom_new_sell_incl: "New SP Incl. VAT",
+				custom_upd_sell_price: "Update SP", batch_no: "Batch No", serial_no: "Serial Numbers"};
+			const main = ["qty", "uom", "custom_foc_qty", "batch_no", "serial_no", "rate", "custom_rate_including_vat"];
+			if (frm.doc.doctype === "Purchase Order") {
+				labels.schedule_date = "Required By";
+				main.splice(5, 0, "schedule_date");
+				this.wrapper[0].style.setProperty("--required-by-column", "minmax(130px,1fr)");
+			}
+			for (const name of [...main, ...Object.keys(labels).filter(name => !main.includes(name))]) {
+				const meta = frappe.meta.get_docfield(frm.doc.doctype + " Item", name, frm.doc.name);
+				if (!meta) continue;
+				const cell = $('<div class="pi-entry-cell"></div>').appendTo(name === "uom" ? barcodeLine : name === "custom_upd_sell_price" ? heading : main.includes(name) ? this.editor : this.info);
+				if (name === "uom") {
+					cell.addClass("pi-entry-uom");
+					$('<span class="pi-entry-uom-label"></span>').text(__("Unit:")).appendTo(cell);
+				}
+				if (name === "custom_upd_sell_price") cell.addClass("pi-entry-toggle");
+				if (name === "custom_rate_including_vat") cell.addClass("pi-entry-highlight");
+				const df = {...meta, label: __(labels[name]), placeholder: main.includes(name) ? __(labels[name]) : "", hidden: 0,
+					reqd: 0, description: "", mandatory_depends_on: null, read_only_depends_on: null, depends_on: null,
+					read_only: Boolean(meta.read_only) || ["uom", "custom_cur_sell_rate", "custom_vat_amount"].includes(name)};
+				if (name === "serial_no") { df.fieldtype = "Small Text"; df.placeholder = __("One serial number per line"); }
+				if (name === "batch_no") df.get_query = () => ({filters: {item: this.row()?.item_code, disabled: 0}});
+				const control = this.controls[name] = this.control(cell, df);
+				if (["batch_no", "serial_no"].includes(name)) this.decorateInput(control, name);
+				if (name === "serial_no") control.$input.on("input.piSerial", () => this.resizeSerialInput(true));
+				control.df.onchange = () => {
+					if (this.syncing || !this.row() || control.df.read_only || control.get_value() == this.row()[name]) return;
+					this.dirtyFields.add(name); this.frm.dirty();
+					if (this.draft) this.updatePreview(name, control.get_value());
+				};
+			}
+			const actions = $('<div class="pi-entry-actions"></div>').appendTo(this.editor);
+			this.applyButton = $('<button type="button" class="btn"></button>').text("+")
+				.attr({"aria-label": __("Add / Update Item"), title: __("Add / Update Item (Alt+Enter)")})
+				.appendTo(actions).on("click", () => this.run(() => this.apply()));
+			$('<small></small>').text(__("Alt + Enter")).appendTo(actions);
+			this.status = $('<div role="status" aria-live="polite" class="pi-entry-status small"></div>').appendTo(this.wrapper);
+			this.resetButton = $('<button type="button" class="btn btn-link btn-xs pi-entry-clear"></button>').text("× " + __("Clear"))
+				.appendTo(heading).on("click", () => this.clear());
+			this.wrapper[0].addEventListener("keydown", event => {
+				if (this.navigate(event)) return;
+				if (!event.altKey || event.key !== "Enter" || event.repeat || this.busy) return;
+				event.preventDefault(); event.stopImmediatePropagation(); this.run(() => this.apply());
+			}, true);
+			this.sync(true);
+		}
+
+		closePicker() {
+			this.picker.prop("hidden", true); this.selectorButton.attr("aria-expanded", "false");
+		}
+		filterPicker() {
+			const search = String(this.pickerSearch.val() || "").trim().toLocaleLowerCase();
+			this.pickerList.empty();
+			const rows = this.rows().filter(row => [row.idx, row.item_code, row.item_name, row.barcode, row.custom_item_barcode, row.uom]
+				.some(value => String(value || "").toLocaleLowerCase().includes(search)));
+			for (const row of rows) $('<button type="button" class="pi-entry-picker-option"></button>')
+				.text(`${row.idx}. ${row.item_name || row.item_code} (${row.uom || ""})`)
+				.appendTo(this.pickerList).on("click", async () => {
+					await this.select(row.name); this.closePicker();
+					if (this.name === row.name) this.controls.qty?.set_focus();
+				});
+			if (!rows.length) $('<div class="pi-entry-picker-empty"></div>').text(__("No matching items")).appendTo(this.pickerList);
+		}
+
+		navigate(event) {
+			if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || this.busy) return false;
+			const controls = [this.search, ...Object.values(this.controls)];
+			const current = controls.find(control => control.$input?.[0] === event.target);
+			if (!current || current.df.read_only) return false;
+			// Keep open Item/Batch suggestions usable with their native arrow keys.
+			if (current.awesomplete?.opened || event.target.getAttribute("aria-expanded") === "true") return false;
+			const consume = () => { event.preventDefault(); event.stopImmediatePropagation(); };
+			if (event.key === "Tab" && !event.shiftKey && current === this.controls.qty) {
+				consume(); this.focusScan(); return true;
+			}
+			if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return false;
+			const inputs = controls.filter(control => !control.df.read_only).map(control => control.$input?.[0])
+				.filter(input => input && !input.disabled && !input.readOnly && input.getClientRects().length);
+			inputs.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top
+				|| a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+			const index = inputs.indexOf(event.target);
+			if (index < 0) return false;
+			let next;
+			if (["ArrowLeft", "ArrowRight"].includes(event.key)) {
+				next = inputs[index + (event.key === "ArrowRight" ? 1 : -1)];
+			} else {
+				const rect = event.target.getBoundingClientRect(), down = event.key === "ArrowDown";
+				const candidates = inputs.filter(input => {
+					const top = input.getBoundingClientRect().top;
+					return down ? top > rect.top + 8 : top < rect.top - 8;
+				});
+				const score = input => {
+					const other = input.getBoundingClientRect();
+					return Math.abs(other.top - rect.top) * 4 + Math.abs(other.left + other.width / 2 - rect.left - rect.width / 2);
+				};
+				candidates.sort((a, b) => score(a) - score(b)); next = candidates[0];
+			}
+			consume();
+			if (next) { next.focus({preventScroll: true}); if (next.type !== "checkbox") next.select?.(); }
+			return true;
+		}
+
+		decorateInput(control, kind) {
+			const paths = {search: '<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',
+				batch_no: '<path d="M3 3h8l10 10-8 8L3 11Z"/><circle cx="7.5" cy="7.5" r="1"/>',
+				serial_no: '<path d="M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5M7 7v10m3-10v10m4-10v10m3-10v10"/>'};
+			control.$wrapper.addClass("pi-entry-with-icon");
+			control.$input?.parent().css("position", "relative").append(`<svg class="pi-entry-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">${paths[kind]}</svg>`);
+		}
+
+		control(parent, df) {
+			const control = frappe.ui.form.make_control({parent, df, render_input: true});
+			control.set_focus = () => control.$input?.[0]?.focus({preventScroll: true});
+			return control;
+		}
+		row() { return this.draft?.row || (this.frm.doc.items || []).find(row => row.name === this.name && row.item_code); }
+		rows() { return (this.frm.doc.items || []).filter(row => row.item_code && !row.custom_foc_parent); }
+		lookup(request) {
+			if (!this.reads || !readMethods.has(request.method)) return null;
+			const args = request.args || {};
+			const key = JSON.stringify([request.method, Object.keys(args).sort().filter(k => args[k] != null).map(k => [k, args[k]])]);
+			if (!this.reads.has(key)) this.reads.set(key, Promise.resolve(frappe.call(request)).catch(error => {this.reads.delete(key); throw error;}));
+			return this.reads.get(key);
+		}
+		run(action) {
+			const generation = this.generation;
+			this.queue = this.queue.then(async () => {
+				if (!allowed(this.frm) || generation !== this.generation) return;
+				this.busy = true; this.buttons(true); this.status.text(__("Loading…"));
+				try { await action(); this.status.empty(); }
+				catch (error) { this.status.text(__("Could not apply the changes. Correct the entry before saving.")); throw error; }
+				finally { this.busy = false; this.buttons(false); }
+			});
+			// Keep the next action usable after an error, while exposing failure to Save.
+			this.queue = this.queue.catch(error => { this.error = error; console.error(error); });
+			return this.queue;
+		}
+		buttons(disabled) { this.wrapper.find("button").prop("disabled", disabled); }
+		async select(name) {
+			if (name === this.name) return;
+			if (this.busy || this.draft || this.dirtyFields.size) {
+				this.selector.val(this.name || "");
+				this.status.text(__("Apply the current changes before selecting another item.")); return;
+			}
+			this.draft = null; this.name = name;
+			const row = this.row();
+			if (row && !this.serialItems.has(row.item_code)) {
+				const {message} = await frappe.db.get_value("Item", row.item_code, ["has_serial_no", "has_batch_no"]);
+				this.serialItems.set(row.item_code, message || {});
+			}
+			this.sync(true);
+		}
+		bindScanner() {
+			const field = this.frm.fields_dict.scan_barcode;
+			this.scanField = field;
+			if (field && !field.__retail_pi_no_scroll_focus) {
+				const focus = field.set_focus;
+				field.set_focus = () => allowed(this.frm) ? field.$input?.[0]?.focus({preventScroll: true}) : focus.call(field);
+				field.__retail_pi_no_scroll_focus = true;
+			}
+			const owns = () => allowed(this.frm) && window.cur_frm === this.frm && !this.frm.__quick_receipt?.dialog?.$wrapper.is(":visible");
+			const consume = () => {
+				const barcode = String(field?.$input?.val() || field?.value || "").trim();
+				if (!barcode) return Promise.resolve();
+				field.set_input(""); field.value = ""; field.last_value = ""; this.frm.doc.scan_barcode = "";
+				return this.run(() => this.add({search_value: barcode, barcode}, true));
+			};
+			const scanner = this.frm.cscript?.barcode_scanner;
+			if (scanner && !scanner.__retail_pi_panel) {
+				const process = scanner.process_scan;
+				scanner.process_scan = function (...args) { return owns() ? consume() : process.apply(this, args); };
+				scanner.__retail_pi_panel = true;
+			}
+			if (frappe._retail_pi_panel_keys) window.removeEventListener("keydown", frappe._retail_pi_panel_keys, true);
+			frappe._retail_pi_panel_keys = event => {
+				if (window.cur_frm !== this.frm || !allowed(this.frm) || event.isComposing) return;
+				const quick = this.frm.__quick_receipt;
+				const active = quick?.dialog?.$wrapper.is(":visible") ? quick.itemPanel : this;
+				if (!active || (frappe.ui.open_dialogs?.length && active === this)) return;
+				if (active.picker[0].contains(event.target) &&
+					(["Escape", "ArrowDown", "ArrowUp"].includes(event.key) || (event.key === "Enter" && event.target === active.pickerSearch[0]))) {
+					active.pickerKeys(event); return;
+				}
+				if (active.captureQtyScan(event)) return;
+				if (active.navigate(event)) return;
+				if (event.altKey && event.key === "Enter") {
+					event.preventDefault(); event.stopImmediatePropagation();
+					if (!event.repeat && !active.busy) active.run(() => active.apply()); return;
+				}
+				if (active !== this && event.target === active.scanField?.$input?.[0] && !event.altKey && !event.metaKey &&
+					(["Enter", "Tab"].includes(event.key) || (event.ctrlKey && ["j", "m"].includes(event.key.toLowerCase())))) {
+					event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) quick.scan(); return;
+				}
+				if (!owns() || event.target !== field?.$input?.[0] || event.altKey || event.metaKey) return;
+				if (!["Enter", "Tab"].includes(event.key) && !(event.ctrlKey && ["j", "m"].includes(event.key.toLowerCase()))) return;
+				event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) consume();
+			};
+			window.addEventListener("keydown", frappe._retail_pi_panel_keys, true);
+		}
+		focusQty() {
+			this.controls.qty?.set_focus();
+			this.controls.qty?.$input?.[0]?.select();
+		}
+		captureQtyScan(event) {
+			const input = this.controls.qty?.$input?.[0];
+			if (event.target !== input || event.isComposing || event.altKey || event.metaKey) return false;
+			const suffix = ["Enter", "Tab"].includes(event.key) ||
+				(event.ctrlKey && ["j", "m"].includes(event.key.toLowerCase()));
+			const flush = () => {
+				clearTimeout(this.qtyScanTimer);
+				const text = this.qtyScanText || "";
+				this.qtyScanText = "";
+				if (text) {
+					input.setRangeText(text, input.selectionStart, input.selectionEnd, "end");
+					input.dispatchEvent(new Event("input", {bubbles: true}));
+					input.dispatchEvent(new Event("change", {bubbles: true}));
+				}
+			};
+			if (suffix && (this.qtyScanText || "").length >= 3) {
+				event.preventDefault(); event.stopImmediatePropagation();
+				clearTimeout(this.qtyScanTimer);
+				const barcode = this.qtyScanText; this.qtyScanText = "";
+				if (!event.repeat) this.run(() => this.add({search_value: barcode, barcode}, true));
+				return true;
+			}
+			if (event.ctrlKey || event.key.length !== 1) { flush(); return false; }
+			// Hold rapid scanner bursts until their terminator, preserving Qty.
+			event.preventDefault(); event.stopImmediatePropagation();
+			this.qtyScanText = (this.qtyScanText || "") + event.key;
+			clearTimeout(this.qtyScanTimer);
+			this.qtyScanTimer = setTimeout(flush, 80);
+			return true;
+		}
+
+		context() {
+			const doc = this.frm.doc;
+			return JSON.stringify([doc.company, doc.supplier, doc.currency, doc.conversion_rate, doc.buying_price_list,
+				doc.price_list_currency, doc.plc_conversion_rate, doc.set_warehouse, doc.posting_date, doc.update_stock,
+				doc.transaction_type, doc.tax_category, doc.ignore_pricing_rule, doc.transaction_date, doc.schedule_date,
+				(doc.taxes || []).map(t => [t.account_head, t.rate, t.charge_type, t.category, t.included_in_print_rate])]);
+		}
+		clear() {
+			clearTimeout(this.qtyScanTimer); this.qtyScanText = "";
+			this.generation++;
+			this.draft = null; this.name = null; this.dirtyFields.clear(); this.error = null;
+			this.closePicker();
+			const field = this.scanField;
+			if (field) { field.set_input(""); field.value = ""; field.last_value = ""; }
+			this.sync(true); this.status.empty();
+		}
+		focusScan() {
+			(this.scanField || this.frm.fields_dict.scan_barcode)?.$input?.[0]?.focus({preventScroll: true});
+		}
+		async add(scan, keepScan = false) {
+			const generation = this.generation;
+			if (!this.frm.doc.supplier || ((this.frm.doc.doctype === "Purchase Receipt" || this.frm.doc.update_stock) && !this.frm.doc.set_warehouse))
+				frappe.throw(__("Select Supplier and Warehouse (when updating stock) first."));
+			if (!this.draft && this.dirtyFields.size) await this.applyEdits();
+			const context = this.context();
+			const current = this.draft;
+			const barcode = scan.search_value || scan.barcode;
+			if (keepScan && current && current.context === context && !current.message.serial_no &&
+				((barcode && current.row.barcode === barcode) || (scan.item_code === current.row.item_code && scan.uom === current.row.uom))) {
+				this.updatePreview("qty", flt(current.row.qty) + 1); this.focusQty(); return;
+			}
+			const empty = (this.frm.doc.items || []).find(row => !row.item_code);
+			const {message} = await frappe.call({method: "retail.domains.purchase.line_fill.fill_line", args: {
+				doc: this.frm.doc, item_code: scan.item_code, uom: scan.uom, barcode: scan.barcode,
+				search_value: scan.search_value, child_name: empty?.name || "pi-panel-preview", qty: 1,
+			}});
+			// Leaving the document or clearing the panel cancels pending lookups.
+			if (generation !== this.generation) return;
+			if (context !== this.context()) frappe.throw(__("Purchase settings changed. Scan or select the item again."));
+			if (message?.warehouse && !message.item_code) { await this.frm.set_value("set_warehouse", message.warehouse); return; }
+			if (message?.scale_barcode_type) frappe.throw(__("Use the standard purchase item entry for this scale barcode."));
+			if (!message?.item_code) frappe.throw(__("Cannot find Item with this barcode or item code."));
+			const row = window.retail.purchaseLine.previewRow(this.frm, message);
+			if (this.frm.doc.doctype === "Purchase Order") row.schedule_date = this.frm.doc.schedule_date || "";
+			row.custom_packing_detail = scan.packing_id || "";
+			this.serialItems.set(row.item_code, message.item || {});
+			this.draft = {row, message, context, childName: empty?.name || "pi-panel-preview"};
+			this.name = null; this.dirtyFields.clear(); this.error = null;
+			this.frm.dirty(); this.sync(true);
+			this.focusQty();
+		}
+		updatePreview(field, value) {
+			const row = this.draft.row, message = this.draft.message;
+			row[field] = value;
+			const qty = flt(row.qty), vat = 1 + flt(message.purchase_vat_rate) / 100;
+			if (field === "custom_rate_including_vat") row.rate = vat ? flt(value) / vat : flt(value);
+			if (field === "amount" && qty) row.rate = flt(value) / qty;
+			if (field === "custom_amount_including_vat" && qty) row.rate = vat ? flt(value) / qty / vat : flt(value) / qty;
+			if (field === "custom_new_sell_incl") row.custom_new_sell_rate = flt(value) / (1 + flt(message.selling_vat_rate) / 100);
+			if (["custom_new_sell_rate", "custom_new_sell_incl"].includes(field)) row.custom_upd_sell_price = 1;
+			window.retail.purchaseLine.previewAmounts(row, message);
+			this.sync(true);
+		}
+		async refreshDraftContext() {
+			const draft = this.draft;
+			await new Promise(resolve => frappe.after_ajax(resolve));
+			const context = this.context();
+			if (!draft || draft.context === context) return;
+			if (!this.frm.doc.supplier || ((this.frm.doc.doctype === "Purchase Receipt" || this.frm.doc.update_stock) && !this.frm.doc.set_warehouse))
+				frappe.throw(__("Select Supplier and Warehouse (when updating stock) first."));
+			// Resolve against the current purchase document instead of rejecting a staged entry.
+			// Only explicit panel edits override fresh defaults; the current quantity
+			// also includes repeated scans, which do not mark the Qty control dirty.
+			const edits = [...this.dirtyFields].map(name => [name, draft.row[name]]);
+			const {message} = await frappe.call({method: "retail.domains.purchase.line_fill.fill_line", args: {
+				doc: this.frm.doc, item_code: draft.row.item_code, uom: draft.row.uom,
+				barcode: draft.row.barcode, child_name: draft.childName, qty: 1,
+			}});
+			if (context !== this.context()) frappe.throw(__("Purchase settings are still updating. Try adding the item again."));
+			if (message?.item_code !== draft.row.item_code) frappe.throw(__("Cannot resolve the selected item for this purchase document."));
+			const row = window.retail.purchaseLine.previewRow(this.frm, message);
+			if (this.frm.doc.doctype === "Purchase Order") row.schedule_date = this.frm.doc.schedule_date || "";
+			row.custom_packing_detail = draft.row.custom_packing_detail;
+			this.draft = {...draft, row, message, context};
+			this.updatePreview("qty", draft.row.qty);
+			for (const [name, value] of edits) this.updatePreview(name, value);
+			this.sync(true);
+		}
+
+		async apply() {
+			if (!allowed(this.frm)) {
+				if (this.draft || this.dirtyFields.size) frappe.throw(__("Clear pending panel changes before changing the document type."));
+				return;
+			}
+			await this.flushFocused();
+			if (!this.draft) { await this.applyEdits(); this.clear(); this.changed(); this.focusScan(); return; }
+			await this.refreshDraftContext();
+			const draft = this.draft, qty = flt(draft.row.qty);
+			if (this.frm.doc.doctype === "Purchase Order") {
+				draft.row.schedule_date ||= this.frm.doc.schedule_date || "";
+				this.dirtyFields.add("schedule_date");
+			}
+			for (const [name, control] of Object.entries(this.controls)) {
+				if (!control.df.read_only && ["Float", "Currency", "Percent"].includes(control.df.fieldtype) && flt(draft.row[name]) < 0)
+					frappe.throw(__("Quantities and rates cannot be negative."));
+			}
+			if (qty <= 0) frappe.throw(__("Qty must be greater than zero."));
+			this.validateSerials(draft.row, draft.message.item);
+			const preparedEdits = [...this.dirtyFields].map(name => [name, draft.row[name]]);
+			if (!this.dirtyFields.has("qty")) preparedEdits.push(["qty", qty]);
+			const focusToken = this.frm.__retail_pi_panel_focus_token = (this.frm.__retail_pi_panel_focus_token || 0) + 1;
+			this.frm.__retail_purchase_scan_active = true;
+			setTimeout(() => { if (this.frm.__retail_pi_panel_focus_token === focusToken) this.frm.__retail_purchase_scan_active = false; }, 600);
+			let row = draft.row.serial_no ? null : window.retail.purchaseLine.lineMatch(this.frm, draft.row);
+			if (row && this.frm.doc.doctype === "Purchase Order" && row.schedule_date !== draft.row.schedule_date) row = null;
+			if (row) {
+				window.retail.purchaseLine.bump(this.frm, row, {...draft.message, qty});
+				this.dirtyFields.delete("qty");
+				const qtyEdit = preparedEdits.findIndex(([name]) => name === "qty");
+				if (qtyEdit >= 0) preparedEdits.splice(qtyEdit, 1);
+			} else {
+				row = (this.frm.doc.items || []).find(item => !item.item_code) || this.frm.add_child("items");
+				const message = {...draft.message, qty: 1};
+				if (message.vat_tax?.item_tax_rates) message.vat_tax = {...message.vat_tax,
+					item_tax_rates: {...message.vat_tax.item_tax_rates, [row.name]: message.vat_tax.item_tax_rates[draft.childName]}};
+				window.retail.purchaseLine.applyPrepared(this.frm, row, message);
+				if (this.frm.doc.doctype === "Purchase Order") await window.retail.purchaseLine.ready(row);
+				row.custom_packing_detail = draft.row.custom_packing_detail;
+				this.dirtyFields.add("qty");
+			}
+			this.draft = null; this.name = row.name;
+			if (this.dirtyFields.has("qty")) this.controls.qty.set_input(qty);
+			await this.applyEdits(false, preparedEdits);
+			this.clear(); this.changed(); this.focusScan();
+		}
+		async flushFocused() {
+			if (!this.row()) return;
+			// A mouse click focuses Add before apply runs, and Link validation on
+			// blur may still be pending. Snapshot raw edits before any preview paint.
+			const pending = Object.values(this.controls).filter(control => !control.df.read_only && control.$input?.[0])
+				.map(control => [control, control.get_input_value()]);
+			for (const [control, value] of pending) {
+				while (control.inside_change_event) await new Promise(resolve => setTimeout(resolve, 16));
+				const numeric = ["Float", "Currency", "Percent", "Int"].includes(control.df.fieldtype);
+				const committed = this.row()?.[control.df.fieldname];
+				if (numeric ? flt(value) === flt(committed) : String(value ?? "") === String(committed ?? "")) continue;
+				await control.parse_validate_and_set_in_model(value);
+			}
+		}
+
+		async ready(row) {
+			await new Promise(resolve => frappe.after_ajax(resolve));
+			while (row.__retail_vat_syncing || row.__retail_sell_price_syncing) await new Promise(resolve => setTimeout(resolve, 16));
+		}
+		panelSerials(row) {
+			if (!row) return "";
+			const value = String(row.serial_no || "");
+			if (!row.custom_foc_key || !flt(row.custom_foc_qty)) return value;
+			const paidCount = Math.abs(flt(row.qty) * flt(row.conversion_factor || 1));
+			if (value.split(/\r?\n/).filter(line => line.trim()).length !== paidCount) return value;
+			const free = (this.frm.doc.items || []).find(item => item.custom_foc_parent === row.custom_foc_key);
+			return [value, free?.serial_no].filter(Boolean).join("\n");
+		}
+
+		serialMaster(row = this.row()) {
+			return this.draft?.message.item || this.serialItems.get(row?.item_code)
+				|| this.frm.__retail_purchase_tracking?.items.get(row?.item_code)
+				|| this.frm.__quick_receipt?.items.get(row?.item_code) || {};
+		}
+		resizeSerialInput(limit = false) {
+			const input = this.controls.serial_no?.$input?.[0], row = this.row();
+			if (!input) return;
+			if (limit && row && Number(this.serialMaster(row).has_serial_no)) {
+				const maximum = Math.max(0, Math.floor(Math.abs((flt(row.qty) + flt(row.custom_foc_qty)) * flt(row.conversion_factor || 1))));
+				let count = 0;
+				input.value = input.value.split(/\r?\n/).filter(line => {
+					if (!line.trim()) return count < maximum;
+					return ++count <= maximum;
+				}).join("\n");
+			}
+			input.style.height = "36px";
+			if (input.value.includes("\n")) input.style.height = `${Math.max(36, input.scrollHeight + 2)}px`;
+		}
+		validateSerials(row, master = this.serialMaster(row)) {
+			if (!row || this.frm.doc.doctype === "Purchase Order" || row.serial_and_batch_bundle || !Number(master.has_serial_no)) return;
+			const count = String(row.serial_no || "").split(/\r?\n/).filter(value => value.trim()).length;
+			const expected = Math.abs((flt(row.qty) + flt(row.custom_foc_qty)) * flt(row.conversion_factor || 1));
+			if (count !== expected)
+				frappe.throw(__("Enter exactly {0} serial numbers, one per line. Currently entered: {1}.", [expected, count]));
+		}
+
+		async applyEdits(checkSerialQuantity = true, preparedEdits = null) {
+			const row = this.row();
+			if (!this.dirtyFields.size) { this.error = null; return; }
+			if (!row || !allowed(this.frm)) frappe.throw(__("Select an editable purchase item first."));
+			// Capture before callbacks repaint values. One bounded cache per user action;
+			// quantity-dependent native pricing requests are never cached.
+			const edits = preparedEdits || [...this.dirtyFields].map(name => [name, this.controls[name].get_value()]);
+			if (this.frm.doc.doctype === "Purchase Order") {
+				if (!edits.some(([name]) => name === "schedule_date")) edits.push(["schedule_date", row.schedule_date || this.frm.doc.schedule_date || ""]);
+				for (const edit of edits) if (edit[0] === "schedule_date" && !edit[1]) edit[1] = this.frm.doc.schedule_date || "";
+				// Native quantity/pricing updates can return the header date.
+				// Apply the user's item date after those updates have completed.
+				edits.sort((a, b) => Number(a[0] === "schedule_date") - Number(b[0] === "schedule_date"));
+			}
+			if (!preparedEdits && this.controls.serial_no && Number(this.serialMaster(row).has_serial_no) && !this.dirtyFields.has("serial_no"))
+				edits.push(["serial_no", this.controls.serial_no.get_value()]);
+			for (const [name, value] of edits) {
+				if (["Float", "Currency", "Percent"].includes(this.controls[name].df.fieldtype) && flt(value) < 0)
+					frappe.throw(__("Quantities and rates cannot be negative."));
+			}
+			const pending = {...row, ...Object.fromEntries(edits)};
+			const master = this.serialMaster(row);
+			if (checkSerialQuantity) this.validateSerials(pending, master);
+			this.reads = new Map(); this.frm.__retail_active_pi_panel = this;
+			try {
+				for (const [name, value] of edits) {
+					if (value == row[name]) continue;
+					await this.ready(row);
+					if (["batch_no", "serial_no"].includes(name)) row.use_serial_batch_fields = 1;
+					if (name === "serial_no") row.__retail_panel_serial_total = true;
+					await frappe.model.set_value(row.doctype, row.name, name, value);
+					await this.ready(row);
+				}
+				await window.retail.transaction_items?.flushVatTaxRows?.(this.frm);
+				this.dirtyFields.clear(); this.error = null;
+				this.frm.refresh_field("items"); this.sync(true); this.changed();
+			} finally { this.reads = null; delete this.frm.__retail_active_pi_panel; }
+		}
+		sync(force = false) {
+			this.wrapper.toggle(Boolean(allowed(this.frm)));
+			if (this.dirtyFields.size && !force) return;
+			this.syncing = true;
+			try {
+				this.selector.empty().append($('<option value=""></option>').text(__("Edit existing item…")));
+				for (const row of this.rows()) this.selector.append($('<option></option>').val(row.name).text(`${row.idx}. ${row.item_name || row.item_code} (${row.uom || ""})`));
+				const row = this.row();
+				this.selector.val(this.draft ? "" : row?.name || "");
+				this.selectorButton.text(!this.draft && row ? `${row.idx}. ${row.item_name || row.item_code} (${row.uom || ""}) ▾` : __("Edit existing item…") + " ▾");
+				this.syncing = true;
+				this.search.value = row?.item_code || "";
+				this.search.set_input(this.search.value); this.search.last_value = this.search.value;
+				const barcode = row?.barcode || row?.custom_item_barcode || "";
+				this.barcode.text(barcode ? `${__("Barcode:")} ${barcode}` : "");
+				const actionLabel = __(this.draft ? "Add Item" : row ? "Update Item" : "Add Item");
+				this.applyButton.attr("aria-label", actionLabel).text("+ " + actionLabel);
+				const master = this.serialMaster(row);
+				for (const [name, control] of Object.entries(this.controls)) {
+					let show = true;
+					if (["custom_upd_sell_price", "custom_new_sell_rate", "custom_new_sell_incl", "custom_cur_sell_rate"].includes(name)) show = Boolean(this.frm.doc.custom_allow_selling_price);
+					control.$wrapper.parent().toggle(show);
+					if (["batch_no", "serial_no"].includes(name)) this.wrapper.toggleClass(`pi-entry-has-${name}`, show);
+					control.set_input(name === "serial_no" ? this.panelSerials(row) : row?.[name] ?? "");
+					if (["batch_no", "serial_no"].includes(name)) {
+						const enabled = Number(master[name === "batch_no" ? "has_batch_no" : "has_serial_no"]);
+						control.df.read_only = !enabled || Boolean(row?.serial_and_batch_bundle); control.refresh();
+						if (row && !this.draft && !control.df.read_only) window.retail.purchase_tracking?.bindCreate(this.frm, row, name, control);
+					}
+				}
+				this.info[0].style.setProperty("--preview-count", Object.entries(this.controls).filter(([name, control]) => control.$wrapper.parent().parent()[0] === this.info[0] && control.$wrapper.parent().css("display") !== "none").length || 3);
+				this.resizeSerialInput();
+				this.wrapper[0].style.setProperty("--tracking-columns", ["batch_no", "serial_no"].filter(name => this.wrapper.hasClass(`pi-entry-has-${name}`)).map(() => "minmax(100px,1fr)").join(" ") || " ");
+			} finally { this.syncing = false; }
+		}
+	}
+	window.retail.PurchaseInvoiceItemPanel = ItemPanel;
+	window.retail.PurchaseItemPanel = ItemPanel;
+	if (!document.getElementById("retail-pi-panel-style")) $('<style id="retail-pi-panel-style"></style>').text(`
+		.retail-pi-item-settings .frappe-control{margin-bottom:12px}
+		.retail-pi-item-panel{width:100%;margin-bottom:24px;border:1px solid #cbd6e2;border-left:4px solid #15998e;border-radius:9px;background:#f0f5fa;color:#172033;container-type:inline-size;overflow:visible;box-shadow:0 5px 14px #243c531a,0 2px 3px #243c5320}
+		.retail-pi-item-panel .pi-entry-heading{display:flex;align-items:center;gap:12px;padding:12px 16px;background:transparent;border-bottom:0;border-radius:11px 11px 0 0;font-size:14px;font-weight:500;min-height:57px}
+		.retail-pi-item-panel .pi-entry-cart{width:21px;height:21px;color:#365ce0;flex-shrink:0}
+		.retail-pi-item-panel .pi-entry-cart{display:none}
+		.retail-pi-item-panel .pi-entry-title{font-weight:600;font-size:15px}
+		.retail-pi-item-panel .pi-entry-title-line{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+		.retail-pi-item-panel .pi-entry-step{font-size:10px;letter-spacing:.3px;font-weight:600;padding:3px 9px;border-radius:20px;background:#e2e9f1;color:#536478}
+		.retail-pi-item-panel .pi-entry-subtitle{font-size:13px;color:#5b6878;font-weight:400;margin-top:4px}
+		.retail-pi-item-panel .pi-entry-preview-label{display:flex;align-items:center;gap:12px;margin:0 16px 8px;font-size:12px;color:#637185}
+		.retail-pi-item-panel .pi-entry-preview-label:after{content:"";height:1px;background:#d5dfe9;flex:1}
+		.retail-pi-item-panel .pi-entry-selector{position:relative;display:flex;align-items:center;gap:7px;margin-left:auto;background:#fff;border:1px solid #cdd6e2;border-radius:6px;padding:5px 9px;box-shadow:0 1px 2px #182d4810;color:#8090a5}
+		.retail-pi-item-panel .pi-entry-picker-button{border:0;background:transparent;color:#172033;font-size:13px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0;text-align:left}
+		.retail-pi-item-panel .pi-entry-picker{position:absolute;z-index:1050;right:0;top:calc(100% + 5px);width:340px;max-width:75vw;padding:8px;background:#fff;border:1px solid #cdd6e2;border-radius:7px;box-shadow:0 5px 18px #182d4826;color:#172033}
+		.retail-pi-item-panel .pi-entry-picker[hidden]{display:none}
+		.retail-pi-item-panel .pi-entry-picker-list{max-height:240px;overflow-y:auto;margin-top:6px}
+		.retail-pi-item-panel .pi-entry-picker-option{display:block;width:100%;text-align:left;border:0;border-radius:4px;background:#fff;padding:8px;font-size:13px;color:#172033;white-space:normal}
+		.retail-pi-item-panel .pi-entry-picker-option:hover,.retail-pi-item-panel .pi-entry-picker-option:focus{background:#eaf5f4;outline:2px solid #15998e;outline-offset:-2px}
+		.retail-pi-item-panel .pi-entry-picker-empty{padding:10px;font-size:13px;color:#68788f}
+		.retail-pi-item-panel .pi-entry-heading select{max-width:280px;border:0;background:transparent;font-size:13px;color:#172033}
+		.retail-pi-item-panel .pi-entry-row{display:grid;grid-template-columns:minmax(150px,1.8fr) minmax(60px,.67fr) minmax(60px,.67fr) var(--tracking-columns, ) var(--required-by-column, ) minmax(110px,1.13fr) minmax(110px,1.13fr) 110px;gap:12px;padding:16px 16px 15px;align-items:start}
+		.retail-pi-item-panel .pi-entry-cell{min-width:0}
+		.retail-pi-item-panel .frappe-control,.retail-pi-item-panel .form-group{margin-bottom:0!important}
+		.retail-pi-item-panel .control-label{font-size:13px;font-weight:400;white-space:nowrap;margin-bottom:5px;color:#172033;line-height:18px}
+		.retail-pi-item-panel .pi-entry-item .control-label{color:#68788f}
+		.retail-pi-item-panel .pi-entry-with-icon .form-control{padding-left:32px}
+		.retail-pi-item-panel textarea[data-fieldname="serial_no"]{resize:none;white-space:pre;overflow-x:auto;overflow-y:hidden;line-height:20px}
+		.retail-pi-item-panel .pi-entry-field-icon{position:absolute;left:10px;top:10px;width:16px;height:16px;color:#8c9bb0;pointer-events:none}
+		.retail-pi-item-panel .form-control,.retail-pi-item-panel .control-value{min-height:36px;height:36px;font-size:13px;padding:7px 11px;border-radius:6px;border:1px solid #cdd6e2;box-shadow:0 1px 2px #182d4810;color:#172033;background:#fff}
+		.retail-pi-item-panel .form-control:focus{border-color:#61a9e4!important;box-shadow:0 0 0 3px #cce7fc!important;outline:none}
+		.retail-pi-item-panel .control-value{background:#e7ecf3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+		.retail-pi-item-panel .pi-entry-barcode-line{display:inline-flex;align-items:baseline;gap:9px;max-width:100%;min-height:22px;margin-top:7px;padding:2px 7px;background:#edf4ff;border:1px solid #d4e3ff;border-radius:5px;font-size:11px;line-height:16px;color:#2758ca;white-space:nowrap}
+		.retail-pi-item-panel .pi-entry-barcode{min-width:0;overflow:hidden;text-overflow:ellipsis}
+		.retail-pi-item-panel .pi-entry-uom{flex:0 0 auto;display:flex;align-items:baseline;gap:3px}
+		.retail-pi-item-panel .pi-entry-uom:before{content:"•";color:#abc0e5;margin-right:5px}
+		.retail-pi-item-panel .pi-entry-uom-label{font-size:11px;color:#6382bb;font-weight:400}
+		.retail-pi-item-panel .pi-entry-uom .control-label,.retail-pi-item-panel .pi-entry-uom .help-box{display:none}
+		.retail-pi-item-panel .pi-entry-uom .control-value{min-height:0;height:auto;padding:0;background:transparent;border:0;box-shadow:none;font-size:11px;line-height:16px;color:#2758ca}
+		.retail-pi-item-panel .pi-entry-actions{padding-top:23px;text-align:center;min-width:0;position:relative}
+		.retail-pi-item-panel .pi-entry-actions .btn{width:100%;height:36px;background:linear-gradient(#159f92,#108b80)!important;color:white!important;border:1px solid #167d8e;border-radius:6px;box-shadow:0 1px 2px #182d4820!important;font-size:13px;line-height:32px;white-space:nowrap;padding:0;font-weight:400}
+		.retail-pi-item-panel .pi-entry-actions small{position:absolute;right:0;top:100%;white-space:nowrap;font-size:9px;color:#78899a;margin-top:5px}
+		.retail-pi-item-panel .pi-entry-info{display:grid;grid-template-columns:repeat(var(--preview-count,6),minmax(0,1fr));gap:20px;margin:0 16px 16px;padding:0;background:transparent;border:0;border-radius:0}
+		.retail-pi-item-panel .pi-entry-status:empty{display:none}.retail-pi-item-panel .pi-entry-status{padding:0 16px 10px;color:#a33}
+		.retail-pi-item-panel .pi-entry-clear{font-size:12px;padding:6px 9px;color:#42516a;background:#fff;border:1px solid #cdd6e2;border-radius:6px;box-shadow:0 1px 2px #182d4810;text-decoration:none}
+		@container(max-width:1000px){.retail-pi-item-panel .pi-entry-row{grid-template-columns:repeat(4,minmax(0,1fr))}.retail-pi-item-panel .pi-entry-item{grid-column:span 2}.retail-pi-item-panel .pi-entry-info{grid-template-columns:repeat(3,minmax(0,1fr))}.retail-pi-item-panel .pi-entry-actions{padding-top:23px}}
+		@container(max-width:600px){.retail-pi-item-panel .pi-entry-heading{flex-wrap:wrap}.retail-pi-item-panel .pi-entry-selector{margin-left:0}.retail-pi-item-panel .pi-entry-row{grid-template-columns:repeat(2,minmax(0,1fr))}.retail-pi-item-panel .pi-entry-info{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+	`).appendTo(document.head);
+
+	for (const doctype of purchaseDoctypes) frappe.ui.form.on(doctype, {
+		refresh(frm) {
+			compactItemSettings(frm);
+			if (!frm.__pi_item_panel && allowed(frm) && frm.fields_dict.items?.$wrapper) {
+				const host = $('<div></div>').insertBefore(frm.fields_dict.items.$wrapper);
+				frm.__pi_item_panel = new ItemPanel(frm, host);
+				frm.fields_dict.items.grid.wrapper.on("click.piPanel", '.grid-static-col[data-fieldname="item_name"], .grid-static-col[data-fieldname="item_code"]', event => {
+					frm.__pi_item_panel.select($(event.target).closest(".grid-row").attr("data-name"));
+				});
+			}
+			if (frm.doc.doctype === "Purchase Invoice" && frm.__pi_item_panel) {
+				frm.fields_dict.scan_barcode?.$wrapper
+					.css("width", "50%")
+					.insertBefore(frm.__pi_item_panel.wrapper);
+			}
+			frm.__pi_item_panel?.bindScanner();
+			if (frm.__pi_item_panel && frm.__pi_item_panel.documentName !== frm.doc.name) {
+				frm.__pi_item_panel.clear();
+				frm.__pi_item_panel.documentName = frm.doc.name;
+			}
+			frm.__pi_item_panel?.sync();
+		},
+		async validate(frm) {
+			for (const panel of [frm.__pi_item_panel, frm.__quick_receipt?.itemPanel].filter(Boolean)) {
+				await panel.queue;
+				await panel.apply();
+				if (panel.error) throw panel.error;
+			}
+		},
+	});
+	for (const name of ["update_stock", "custom_allow_selling_price", "is_return", "is_internal_supplier"]) {
+		for (const doctype of purchaseDoctypes) frappe.ui.form.on(doctype, {[name](frm) {
+			frm.__pi_item_panel?.sync(); frm.__quick_receipt?.itemPanel?.sync();
+		}});
+	}
+	// Native grid edits and recalculations update this editor without an Item read.
+	for (const name of [...editableFields, "custom_cur_sell_rate", "custom_vat_amount", "item_code", "items_remove"]) {
+		for (const doctype of purchaseDoctypes) frappe.ui.form.on(doctype + " Item", {[name](frm) {
+			clearTimeout(frm.__pi_panel_sync_timer);
+			frm.__pi_panel_sync_timer = setTimeout(() => {
+				frm.__pi_item_panel?.sync(); frm.__quick_receipt?.itemPanel?.sync();
+			}, 120);
+		}});
+	}
+})();

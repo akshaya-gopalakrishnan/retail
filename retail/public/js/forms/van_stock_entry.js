@@ -13,6 +13,9 @@
 			applyVanStockEntryState(frm);
 			renderVanWarehouseStockPanel(frm);
 		},
+		custom_van(frm) {
+			resolveSelectedVan(frm);
+		},
 		custom_van_session(frm) {
 			fetchVanSessionDetails(frm);
 		},
@@ -42,8 +45,12 @@
 			return;
 		}
 
+		frm.set_query("custom_van", () => ({ filters: { vehicle_status: "Active" } }));
 		const isVan = isVanStockEntry(frm);
 		toggleVanStockFields(frm, isVan);
+		frm.set_df_property("custom_van_session", "hidden", 1);
+		frm.set_df_property("custom_van", "read_only", frm.doc.docstatus !== 0);
+		frm.set_df_property("custom_van", "reqd", isVan ? 1 : 0);
 
 		if (isVan && frm.doc.stock_entry_type !== "Material Transfer") {
 			frm.set_value("stock_entry_type", "Material Transfer");
@@ -93,6 +100,29 @@
 				frm.set_df_property(fieldname, "hidden", isVan ? 0 : 1);
 			}
 		});
+	}
+
+	async function resolveSelectedVan(frm) {
+		if (!isVanStockEntry(frm) || frm.doc.docstatus !== 0 || frm.__resolvingVan) return;
+		const van = frm.doc.custom_van;
+		frm.__resolvingVan = true;
+		try {
+			await frm.set_value({custom_van_session: null, custom_van_warehouse: null,
+				custom_driver: null, custom_driver_name_: null});
+			if (!van) return;
+			const response = await frappe.call({method: "retail.van_stock.resolve_stock_entry_van",
+				args: {van, company: frm.doc.company}});
+			if (frm.doc.custom_van !== van) return;
+			await frm.set_value(response.message);
+			const offloading = ["Offloading", "Wastage"].includes(frm.doc.custom_van_stock_entry_type);
+			const field = offloading ? "s_warehouse" : "t_warehouse";
+			await frm.set_value(offloading ? "from_warehouse" : "to_warehouse", response.message.custom_van_warehouse);
+			for (const row of frm.doc.items || []) row[field] = response.message.custom_van_warehouse;
+			frm.refresh_field("items");
+		} finally {
+			frm.__resolvingVan = false;
+			if (frm.doc.custom_van !== van) resolveSelectedVan(frm);
+		}
 	}
 
 	function renderVanWarehouseStockPanel(frm, rows) {
@@ -248,6 +278,7 @@
 	}
 
 	function fetchVanSessionDetails(frm) {
+		if (frm.__resolvingVan) return;
 		if (!isVanStockEntry(frm) || !frm.doc.custom_van_session) return;
 
 		frappe.db.get_value(

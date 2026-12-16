@@ -273,6 +273,9 @@ def ensure_van_sales_custom_fields():
 				},
 			],
 			"Stock Entry": [
+                {"fieldname": "custom_van_load_review", "label": "Van Load Review",
+                 "fieldtype": "Long Text", "read_only": 1, "allow_on_submit": 1,
+                 "no_copy": 1, "insert_after": "custom_is_van_stock_entry"},
 				{
 					"fieldname": "custom_section_break_hwoog",
 					"fieldtype": "Section Break",
@@ -292,22 +295,23 @@ def ensure_van_sales_custom_fields():
 					"label": "Van Session",
 					"fieldtype": "Link",
 					"options": "Van Session",
-					"insert_after": "custom_is_van_stock_entry",
+					"insert_after": "custom_van",
 					"depends_on": VAN_FIELD_DEPENDS_ON,
 					"in_list_view": 0,
 					"in_standard_filter": 0,
+					"hidden": 1,
 				},
 				{
 					"fieldname": "custom_van",
 					"label": "Van",
 					"fieldtype": "Link",
 					"options": "Van Fleet",
-					"insert_after": "custom_van_session",
+					"insert_after": "custom_is_van_stock_entry",
 					"depends_on": VAN_FIELD_DEPENDS_ON,
-					"fetch_from": "custom_van_session.van",
+					"fetch_from": "",
 					"in_list_view": 0,
 					"in_standard_filter": 0,
-					"read_only": 1,
+					"read_only": 0,
 				},
 				{
 					"fieldname": "custom_van_stock_entry_type",
@@ -364,6 +368,9 @@ def ensure_van_sales_custom_fields():
 				},
 			],
 			"Material Request": [
+                {"fieldname": "custom_van_load_review", "label": "Van Load Review",
+                 "fieldtype": "Long Text", "read_only": 1, "allow_on_submit": 1,
+                 "no_copy": 1, "insert_after": "custom_is_van_stock_request"},
 				{
 					"fieldname": "custom_van_stock_request_section",
 					"fieldtype": "Section Break",

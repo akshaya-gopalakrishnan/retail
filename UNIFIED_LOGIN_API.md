@@ -29,7 +29,7 @@ Successful Sales Order example (all successful modules use the same keys):
     "sales_person_id": "SP-1",
     "sales_person_name": "Salesperson",
     "roles": ["Sales User"],
-    "permissions": {"Sales": true, "Sales Orders": true},
+    "permissions": {"Trading": {"status": "enabled", "menus": {"Customers": "disabled", "Sales Order": "enabled"}}},
     "driverid": null,
     "vanid": null,
     "warehouse": null,
@@ -43,26 +43,42 @@ Native top-level login metadata can also be present. Van logins populate the dri
 
 Native password reset, two-factor authentication, licensing, login throttling, and disabled-user checks remain active. Incomplete native authentication returns `message.status = AuthenticationRequired` and must not be treated as success. Native authentication/authorization errors retain their normal HTTP error responses. Follow the existing ERP authentication challenge flow when required.
 
-Both this endpoint and native `/api/method/login` are classified into the Sales Order API Log or Van Sales Sync Log by the account's Role Profile, including failed attempts for identifiable accounts. Credentials are redacted. Unknown, unmapped and multi-module accounts are not copied into either module log; native authentication logging remains available. Purchase has no dedicated module login log yet.
+Both this endpoint and native `/api/method/login` are classified into the Sales Order API Log or Van Sales Sync Log by the account's Role Profile, including failed attempts for identifiable accounts. Credentials are redacted. Unknown, unmapped and multi-module accounts are not copied into either module log; native authentication logging remains available. Purchase logins and other app API calls are also recorded in Settings → Apps Logs; see [Apps Logs](APPS_LOGS.md).
 
 Existing native login and `driver_login` endpoints retain their request/response contracts. Existing driver-specific calls continue to appear in Van Sales logs. Move both apps to this endpoint to obtain the shared response structure. No User assignments or historical logs are rewritten.
 
-`message.permissions` is a flat object of visible Retail sidebar display names
-with `true` values, using the same selection, module and role filters as Desk:
+`message.permissions` is an object keyed by main mobile section. Each section has
+a `status` (`"enabled"` or `"disabled"`) and a `menus` object mapping child menu
+names to the same status strings. Home and Stock Lookup have empty `menus`.
+All groups and child menus are included, even when disabled. A disabled group
+always makes all its children disabled.
 
-```json
-"permissions": {
-  "Business Home": true,
-  "Sales": true,
-  "Sales Orders": true,
-  "Van Sales": true,
-  "Van Fleet": true
-}
-```
+The permissions follow the mobile navigation in this order:
 
-Only allowed, visible menus are included. Duplicate display names appear once.
-There is no `retail_sidebar` wrapper, operation detail, or separate `sales` /
-`van_sales` boolean. Internal login and van-assignment checks still use the existing
-area gates. This login-time snapshot is for menu visibility; server authorization
-continues to enforce document operations. Native and legacy login responses are
-unchanged.
+- Home
+- Stock Lookup
+- Van Sales: Customer, Load Stock, Unload Stock, Sale, Sale Return, Customer Payment, Expense Entry
+- Inventory: Supplier, Purchase Invoice, Stock Adjustment
+- Trading: Customers, Sales Order
+
+Values are exactly `"enabled"` or `"disabled"`. Enable a menu only when its value
+is `"enabled"`; do not test string truthiness. The login request keys remain unchanged. The permissions response is now grouped;
+clients must read `permissions[group].status` and `permissions[group].menus[menu]`.
+
+User → Mobile App Settings uses a separate mobile registry. A blank selection
+preserves existing access; a saved empty selection disables all mobile menus.
+Previous saved Retail-based mobile selections map to their corresponding mobile
+features, including both Sale and Sale Return, and both Load and Unload Stock.
+Saving the editor stores version 2 mobile identifiers. Roles and Desk access stay
+unchanged. Mobile selections can only restrict existing Retail/native access.
+
+`GET /api/method/retail.mobile_app_settings.get_settings` refreshes the current
+user's effective mobile menu snapshot after login. The mobile client must consume
+this snapshot to hide disabled menus. Dedicated Van Sales RPCs (including POS-file
+Van aliases), Sales Order app RPCs and Purchase Invoice app RPCs check the saved
+mobile selection on every request. Sale/Return, Load/Unload, Customer Payment and
+Expense Entry have separate checks. Legacy driver login checks Van Sales access.
+Native generic ERP resource/RPC calls retain existing Desk authorization.
+
+User ID and Name display the ERP User identity as read-only fields. No App Password is displayed.
+Password reset continues through native User actions.
