@@ -14,10 +14,17 @@ from retail.domains.item import naming, import_identity_guard
 class TestItemNamingSetup(unittest.TestCase):
 	def test_explicit_import_id_fills_empty_code_without_renaming(self):
 		from frappe.model.naming import set_new_name
+		# Exercise native naming without requiring a site, controller or database.
+		meta = frappe._dict(autoname="naming_series:", issingle=0)
 		for code in (None, ""):
-			doc = frappe.get_doc({"doctype": "Item", "name": "I-360", "item_code": code})
-			with patch.dict(frappe.flags, {"in_import": True}), patch.object(doc, "run_method") as run:
+			run = Mock()
+			doc = frappe._dict(doctype="Item", name="I-360", item_code=code, meta=meta, run_method=run)
+			with (
+				patch.object(frappe, "flags", frappe._dict(in_import=True)),
+				patch.object(frappe, "get_meta", return_value=meta),
+			):
 				set_new_name(doc)
+			run.assert_called_once_with("before_naming")
 			self.assertNotIn(unittest.mock.call("autoname"), run.call_args_list)
 			import_identity_guard.ensure_item_code(doc)
 			self.assertEqual((doc.name, doc.item_code), ("I-360", "I-360"))
