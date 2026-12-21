@@ -1,13 +1,15 @@
-/* Shared purchase entry panel. Native handlers own document calculations and writes. */
+/* Shared purchase and sales entry panel. Native handlers own document calculations and writes. */
 (() => {
 	if (!window.frappe?.ui?.form || window.retail?.PurchaseInvoiceItemPanel) return;
 	window.retail ||= {};
-	const purchaseDoctypes = ["Purchase Invoice", "Purchase Receipt", "Purchase Order"];
-	const allowed = frm => purchaseDoctypes.includes(frm.doc.doctype) && Number(frm.doc.docstatus) === 0
-		&& !frm.doc.is_return && !frm.doc.is_internal_supplier && frm.perm?.[0]?.write;
+	const panelDoctypes = ["Purchase Invoice", "Purchase Receipt", "Purchase Order", "Sales Invoice", "Sales Order", "Quotation"];
+	const isSales = frm => ["Sales Invoice", "Sales Order", "Quotation"].includes(frm.doc.doctype);
+	const salesParty = frm => frm.doc.doctype === "Quotation" ? frm.doc.party_name : frm.doc.customer;
+	const allowed = frm => panelDoctypes.includes(frm.doc.doctype) && Number(frm.doc.docstatus) === 0
+		&& !frm.doc.is_return && !frm.doc.is_internal_supplier && (!isSales(frm) || (!frm.doc.is_internal_customer && !frm.doc.is_pos)) && frm.perm?.[0]?.write;
 	const editableFields = ["uom", "qty", "custom_foc_qty", "rate", "custom_rate_including_vat",
 		"discount_percentage", "discount_amount", "custom_amount_including_vat", "amount",
-		"custom_upd_sell_price", "custom_new_sell_rate", "custom_new_sell_incl", "batch_no", "serial_no", "schedule_date"];
+		"custom_upd_sell_price", "custom_new_sell_rate", "custom_new_sell_incl", "batch_no", "serial_no", "schedule_date", "delivery_date"];
 	const readMethods = new Set([
 		"retail.domains.purchase.selling_price.get_standard_selling_rate",
 		"retail.domains.purchase.selling_price.get_item_selling_vat_rate",
@@ -15,7 +17,7 @@
 	]);
 	function compactItemSettings(frm) {
 		// Purchase Order already places barcode and target warehouse in separate columns.
-		if (frm.doc.doctype === "Purchase Order") return;
+		if (frm.doc.doctype === "Purchase Order" || isSales(frm)) return;
 		const anchor = frm.doc.doctype === "Purchase Invoice" ? "set_warehouse" : "scan_barcode";
 		const section = frm.fields_dict[anchor]?.$wrapper.closest(".form-section");
 		if (!section?.length) return;
@@ -69,14 +71,14 @@
 			const titleLine = $('<div class="pi-entry-title-line"></div>').appendTo(titleGroup);
 			$('<span class="pi-entry-title"></span>').text(__("Quick Item Entry")).appendTo(titleLine);
 			$('<span class="pi-entry-step"></span>').text(__("STEP 1: ITEM ENTRY")).appendTo(titleLine);
-			$('<div class="pi-entry-subtitle"></div>').text(__("Enter item details to add to the items table below")).appendTo(titleGroup);
+			$('<div class="pi-entry-subtitle"></div>').text(__("Enter: next field. Enter on the last field: add item.")).appendTo(titleGroup);
 			const selectorBox = $('<div class="pi-entry-selector"></div>').appendTo(heading);
 			$('<span aria-hidden="true">✎</span>').appendTo(selectorBox);
 			this.selector = $('<select aria-label="Edit existing item"></select>').appendTo(selectorBox)
 				.on("change", () => this.select(this.selector.val()));
 			this.selector.hide();
 			this.selectorButton = $('<button type="button" class="pi-entry-picker-button" aria-haspopup="dialog" aria-expanded="false"></button>').appendTo(selectorBox);
-			this.picker = $('<div class="pi-entry-picker" role="dialog" hidden></div>').attr("aria-label", __("Find existing purchase item")).appendTo(selectorBox);
+			this.picker = $('<div class="pi-entry-picker" role="dialog" hidden></div>').attr("aria-label", __(isSales(frm) ? "Find existing sales item" : "Find existing purchase item")).appendTo(selectorBox);
 			this.pickerSearch = $('<input type="search" class="form-control" autocomplete="off">')
 				.attr({placeholder: __("Search item / barcode…"), "aria-label": __("Search added items")}).appendTo(this.picker);
 			this.pickerList = $('<div class="pi-entry-picker-list"></div>').appendTo(this.picker);
@@ -104,14 +106,14 @@
 			this.editor = $('<div class="pi-entry-row"></div>').appendTo(this.wrapper);
 			const searchCell = $('<div class="pi-entry-cell pi-entry-item"></div>').appendTo(this.editor);
 			this.search = this.control(searchCell, {fieldname: "panel_item", fieldtype: "Link", options: "Item", label: __("Item / Barcode"),
-				placeholder: __("Search item / packing"), get_query: () => ({filters: {disabled: 0, is_purchase_item: 1, has_variants: 0}}),
+				placeholder: __("Search item / packing"), get_query: () => ({filters: {disabled: 0, [isSales(frm) ? "is_sales_item" : "is_purchase_item"]: 1, has_variants: 0}}),
 				onchange: () => {
 					if (this.syncing) return;
 					const code = this.search.get_value();
 					if (code && code !== this.row()?.item_code) this.run(() => this.add({item_code: code}));
 				}});
 			this.decorateInput(this.search, "search");
-			window.retail.purchase_packing_search?.bind(this.search, choice => this.run(() => this.add(choice)));
+			window.retail.purchase_packing_search?.bind(this.search, choice => this.run(() => this.add(choice)), isSales(frm));
 			const barcodeLine = $('<div class="pi-entry-barcode-line"></div>').appendTo(searchCell);
 			this.barcode = $('<span class="pi-entry-barcode"></span>').appendTo(barcodeLine);
 			$('<div class="pi-entry-preview-label"></div>').text(__("Calculated Pricing Preview")).appendTo(this.wrapper);
@@ -121,12 +123,25 @@
 				amount: "Amount Excl. VAT", custom_amount_including_vat: "Amount Incl. VAT", custom_vat_amount: "VAT Amount",
 				custom_cur_sell_rate: "Current SP", custom_new_sell_rate: "New SP Excl. VAT", custom_new_sell_incl: "New SP Incl. VAT",
 				custom_upd_sell_price: "Update SP", batch_no: "Batch No", serial_no: "Serial Numbers"};
+			if (isSales(frm)) {
+				labels.rate = "Sales Excl. VAT";
+				labels.custom_rate_including_vat = "Sales Incl. VAT";
+				labels.discount_percentage = "Discount %";
+				labels.discount_amount = "Discount Amount";
+				for (const name of ["custom_cur_sell_rate", "custom_new_sell_rate", "custom_new_sell_incl", "custom_upd_sell_price"]) delete labels[name];
+			}
 			const main = ["qty", "uom", "custom_foc_qty", "batch_no", "serial_no", "rate", "custom_rate_including_vat"];
 			if (frm.doc.doctype === "Purchase Order") {
 				labels.schedule_date = "Required By";
 				main.splice(5, 0, "schedule_date");
 				this.wrapper[0].style.setProperty("--required-by-column", "minmax(130px,1fr)");
 			}
+			if (frm.doc.doctype === "Sales Order") {
+				labels.delivery_date = "Delivery Date";
+				main.splice(5, 0, "delivery_date");
+				this.wrapper[0].style.setProperty("--required-by-column", "minmax(130px,1fr)");
+			}
+			this.wrapper[0].style.setProperty("--foc-column", frappe.meta.get_docfield(frm.doc.doctype + " Item", "custom_foc_qty", frm.doc.name) ? "minmax(60px,.67fr)" : " ");
 			for (const name of [...main, ...Object.keys(labels).filter(name => !main.includes(name))]) {
 				const meta = frappe.meta.get_docfield(frm.doc.doctype + " Item", name, frm.doc.name);
 				if (!meta) continue;
@@ -140,7 +155,7 @@
 				const df = {...meta, label: __(labels[name]), placeholder: main.includes(name) ? __(labels[name]) : "", hidden: 0,
 					reqd: 0, description: "", mandatory_depends_on: null, read_only_depends_on: null, depends_on: null,
 					read_only: Boolean(meta.read_only) || ["uom", "custom_cur_sell_rate", "custom_vat_amount"].includes(name)};
-				if (name === "serial_no") { df.fieldtype = "Small Text"; df.placeholder = __("One serial number per line"); }
+				if (name === "serial_no") { df.fieldtype = "Small Text"; df.placeholder = __("One serial number per line (Shift+Enter for a new line)"); }
 				if (name === "batch_no") df.get_query = () => ({filters: {item: this.row()?.item_code, disabled: 0}});
 				const control = this.controls[name] = this.control(cell, df);
 				if (["batch_no", "serial_no"].includes(name)) this.decorateInput(control, name);
@@ -148,7 +163,7 @@
 				control.df.onchange = () => {
 					if (this.syncing || !this.row() || control.df.read_only || control.get_value() == this.row()[name]) return;
 					this.dirtyFields.add(name); this.frm.dirty();
-					if (this.draft) this.updatePreview(name, control.get_value());
+					if (this.draft || this.salesEdit) this.updatePreview(name, control.get_value());
 				};
 			}
 			const actions = $('<div class="pi-entry-actions"></div>').appendTo(this.editor);
@@ -195,13 +210,26 @@
 			if (event.key === "Tab" && !event.shiftKey && current === this.controls.qty) {
 				consume(); this.focusScan(); return true;
 			}
-			if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return false;
+			if (!["Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return false;
 			const inputs = controls.filter(control => !control.df.read_only).map(control => control.$input?.[0])
 				.filter(input => input && !input.disabled && !input.readOnly && input.getClientRects().length);
 			inputs.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top
 				|| a.getBoundingClientRect().left - b.getBoundingClientRect().left);
 			const index = inputs.indexOf(event.target);
 			if (index < 0) return false;
+			if (event.key === "Enter") {
+				// Shift+Enter keeps multiline serial entry available.
+				if (event.shiftKey || (current === this.search && !this.row())) return false;
+				consume();
+				if (event.repeat) return true;
+				this.run(async () => {
+					await this.flushFocused();
+					const next = inputs.slice(index + 1).find(input => !input.disabled && !input.readOnly && input.getClientRects().length);
+					if (next) { next.focus({preventScroll: true}); if (next.type !== "checkbox") next.select?.(); }
+					else await this.apply();
+				});
+				return true;
+			}
 			let next;
 			if (["ArrowLeft", "ArrowRight"].includes(event.key)) {
 				next = inputs[index + (event.key === "ArrowRight" ? 1 : -1)];
@@ -235,7 +263,7 @@
 			control.set_focus = () => control.$input?.[0]?.focus({preventScroll: true});
 			return control;
 		}
-		row() { return this.draft?.row || (this.frm.doc.items || []).find(row => row.name === this.name && row.item_code); }
+		row() { return this.draft?.row || this.salesEdit?.row || (this.frm.doc.items || []).find(row => row.name === this.name && row.item_code); }
 		rows() { return (this.frm.doc.items || []).filter(row => row.item_code && !row.custom_foc_parent); }
 		lookup(request) {
 			if (!this.reads || !readMethods.has(request.method)) return null;
@@ -264,11 +292,20 @@
 				this.selector.val(this.name || "");
 				this.status.text(__("Apply the current changes before selecting another item.")); return;
 			}
-			this.draft = null; this.name = name;
+			this.draft = null; this.salesEdit = null; this.name = name;
 			const row = this.row();
 			if (row && !this.serialItems.has(row.item_code)) {
 				const {message} = await frappe.db.get_value("Item", row.item_code, ["has_serial_no", "has_batch_no"]);
 				this.serialItems.set(row.item_code, message || {});
+			}
+			if (row && isSales(this.frm)) {
+				const {message} = await frappe.call({method: "retail.domains.transactions.vat.get_transaction_item_vat_rate", args: {
+					item_code: row.item_code, child_doctype: row.doctype, parent_doctype: this.frm.doc.doctype,
+					item_tax_template: row.item_tax_template, company: this.frm.doc.company,
+					custom_trading_vat_disabled: this.frm.doc.custom_trading_vat_disabled || 0,
+				}});
+				if (this.name !== name) return;
+				this.salesEdit = this.salesRowPreview(row, {purchase_vat_rate: message, item: this.serialItems.get(row.item_code)});
 			}
 			this.sync(true);
 		}
@@ -356,7 +393,8 @@
 
 		context() {
 			const doc = this.frm.doc;
-			return JSON.stringify([doc.company, doc.supplier, doc.currency, doc.conversion_rate, doc.buying_price_list,
+			return JSON.stringify([doc.company, doc.supplier, doc.customer, doc.quotation_to, doc.party_name, doc.delivery_date, doc.valid_till, doc.currency, doc.conversion_rate, doc.buying_price_list, doc.selling_price_list,
+				doc.is_pos, doc.pos_profile, doc.custom_van_warehouse, doc.custom_trading_vat_disabled,
 				doc.price_list_currency, doc.plc_conversion_rate, doc.set_warehouse, doc.posting_date, doc.update_stock,
 				doc.transaction_type, doc.tax_category, doc.ignore_pricing_rule, doc.transaction_date, doc.schedule_date,
 				(doc.taxes || []).map(t => [t.account_head, t.rate, t.charge_type, t.category, t.included_in_print_rate])]);
@@ -364,7 +402,7 @@
 		clear() {
 			clearTimeout(this.qtyScanTimer); this.qtyScanText = "";
 			this.generation++;
-			this.draft = null; this.name = null; this.dirtyFields.clear(); this.error = null;
+			this.draft = null; this.salesEdit = null; delete this.salesPricing; this.name = null; this.dirtyFields.clear(); this.error = null;
 			this.closePicker();
 			const field = this.scanField;
 			if (field) { field.set_input(""); field.value = ""; field.last_value = ""; }
@@ -375,9 +413,10 @@
 		}
 		async add(scan, keepScan = false) {
 			const generation = this.generation;
-			if (!this.frm.doc.supplier || ((this.frm.doc.doctype === "Purchase Receipt" || this.frm.doc.update_stock) && !this.frm.doc.set_warehouse))
-				frappe.throw(__("Select Supplier and Warehouse (when updating stock) first."));
+			if (!(isSales(this.frm) ? salesParty(this.frm) : this.frm.doc.supplier) || ((this.frm.doc.doctype === "Purchase Receipt" || this.frm.doc.update_stock) && !(this.frm.doc.set_warehouse || (isSales(this.frm) && this.frm.doc.custom_van_warehouse))))
+				frappe.throw(__(isSales(this.frm) ? "Select the customer or quotation party, and Warehouse when updating stock, first." : "Select Supplier and Warehouse (when updating stock) first."));
 			if (!this.draft && this.dirtyFields.size) await this.applyEdits();
+			this.salesEdit = null;
 			const context = this.context();
 			const current = this.draft;
 			const barcode = scan.search_value || scan.barcode;
@@ -386,18 +425,19 @@
 				this.updatePreview("qty", flt(current.row.qty) + 1); this.focusQty(); return;
 			}
 			const empty = (this.frm.doc.items || []).find(row => !row.item_code);
-			const {message} = await frappe.call({method: "retail.domains.purchase.line_fill.fill_line", args: {
+			const {message} = await frappe.call({method: isSales(this.frm) ? "retail.domains.sales.invoice_item_panel.fill_line" : "retail.domains.purchase.line_fill.fill_line", args: {
 				doc: this.frm.doc, item_code: scan.item_code, uom: scan.uom, barcode: scan.barcode,
 				search_value: scan.search_value, child_name: empty?.name || "pi-panel-preview", qty: 1,
 			}});
 			// Leaving the document or clearing the panel cancels pending lookups.
 			if (generation !== this.generation) return;
-			if (context !== this.context()) frappe.throw(__("Purchase settings changed. Scan or select the item again."));
+			if (context !== this.context()) frappe.throw(__("Document settings changed. Scan or select the item again."));
 			if (message?.warehouse && !message.item_code) { await this.frm.set_value("set_warehouse", message.warehouse); return; }
-			if (message?.scale_barcode_type) frappe.throw(__("Use the standard purchase item entry for this scale barcode."));
+			if (message?.scale_barcode_type) frappe.throw(__("Use the standard item entry for this scale barcode."));
 			if (!message?.item_code) frappe.throw(__("Cannot find Item with this barcode or item code."));
 			const row = window.retail.purchaseLine.previewRow(this.frm, message);
 			if (this.frm.doc.doctype === "Purchase Order") row.schedule_date = this.frm.doc.schedule_date || "";
+			if (this.frm.doc.doctype === "Sales Order") row.delivery_date = this.frm.doc.delivery_date || "";
 			row.custom_packing_detail = scan.packing_id || "";
 			this.serialItems.set(row.item_code, message.item || {});
 			this.draft = {row, message, context, childName: empty?.name || "pi-panel-preview"};
@@ -406,7 +446,10 @@
 			this.focusQty();
 		}
 		updatePreview(field, value) {
-			const row = this.draft.row, message = this.draft.message;
+			const preview = this.draft || this.salesEdit;
+			const row = preview.row, message = preview.message;
+			if (isSales(this.frm) && preview.salesBase == null)
+				preview.salesBase = this.salesDiscountBase(row);
 			row[field] = value;
 			const qty = flt(row.qty), vat = 1 + flt(message.purchase_vat_rate) / 100;
 			if (field === "custom_rate_including_vat") row.rate = vat ? flt(value) / vat : flt(value);
@@ -414,6 +457,24 @@
 			if (field === "custom_amount_including_vat" && qty) row.rate = vat ? flt(value) / qty / vat : flt(value) / qty;
 			if (field === "custom_new_sell_incl") row.custom_new_sell_rate = flt(value) / (1 + flt(message.selling_vat_rate) / 100);
 			if (["custom_new_sell_rate", "custom_new_sell_incl"].includes(field)) row.custom_upd_sell_price = 1;
+			if (isSales(this.frm) && ["rate", "custom_rate_including_vat", "amount", "custom_amount_including_vat"].includes(field)) {
+				preview.salesBase = flt(row.rate);
+				preview.salesPriceInput = ["custom_rate_including_vat", "custom_amount_including_vat"].includes(field)
+					? {field: "custom_rate_including_vat", value: preview.salesBase * vat}
+					: {field: "rate", value: preview.salesBase};
+				delete preview.salesDiscountInput;
+				row.discount_percentage = row.discount_amount = 0;
+				this.dirtyFields.delete("discount_percentage"); this.dirtyFields.delete("discount_amount");
+			}
+			if (isSales(this.frm) && ["discount_percentage", "discount_amount"].includes(field)) {
+				const base = preview.salesBase;
+				if (flt(value) < 0 || (field === "discount_percentage" ? flt(value) > 100 : flt(value) > base))
+					frappe.throw(__("Discount must be between zero and the entered selling price (maximum 100%)."));
+				preview.salesDiscountInput = {field, value};
+				row.rate = field === "discount_percentage" ? base * (1 - flt(value) / 100) : base - flt(value);
+				row.discount_amount = base - row.rate;
+				row.discount_percentage = base ? row.discount_amount / base * 100 : 0;
+			}
 			window.retail.purchaseLine.previewAmounts(row, message);
 			this.sync(true);
 		}
@@ -422,24 +483,31 @@
 			await new Promise(resolve => frappe.after_ajax(resolve));
 			const context = this.context();
 			if (!draft || draft.context === context) return;
-			if (!this.frm.doc.supplier || ((this.frm.doc.doctype === "Purchase Receipt" || this.frm.doc.update_stock) && !this.frm.doc.set_warehouse))
-				frappe.throw(__("Select Supplier and Warehouse (when updating stock) first."));
+			if (!(isSales(this.frm) ? salesParty(this.frm) : this.frm.doc.supplier) || ((this.frm.doc.doctype === "Purchase Receipt" || this.frm.doc.update_stock) && !(this.frm.doc.set_warehouse || (isSales(this.frm) && this.frm.doc.custom_van_warehouse))))
+				frappe.throw(__(isSales(this.frm) ? "Select the customer or quotation party, and Warehouse when updating stock, first." : "Select Supplier and Warehouse (when updating stock) first."));
 			// Resolve against the current purchase document instead of rejecting a staged entry.
 			// Only explicit panel edits override fresh defaults; the current quantity
 			// also includes repeated scans, which do not mark the Qty control dirty.
 			const edits = [...this.dirtyFields].map(name => [name, draft.row[name]]);
-			const {message} = await frappe.call({method: "retail.domains.purchase.line_fill.fill_line", args: {
+			const {message} = await frappe.call({method: isSales(this.frm) ? "retail.domains.sales.invoice_item_panel.fill_line" : "retail.domains.purchase.line_fill.fill_line", args: {
 				doc: this.frm.doc, item_code: draft.row.item_code, uom: draft.row.uom,
 				barcode: draft.row.barcode, child_name: draft.childName, qty: 1,
 			}});
-			if (context !== this.context()) frappe.throw(__("Purchase settings are still updating. Try adding the item again."));
-			if (message?.item_code !== draft.row.item_code) frappe.throw(__("Cannot resolve the selected item for this purchase document."));
+			if (context !== this.context()) frappe.throw(__("Document settings are still updating. Try adding the item again."));
+			if (message?.item_code !== draft.row.item_code) frappe.throw(__("Cannot resolve the selected item for this document."));
 			const row = window.retail.purchaseLine.previewRow(this.frm, message);
 			if (this.frm.doc.doctype === "Purchase Order") row.schedule_date = this.frm.doc.schedule_date || "";
+			if (this.frm.doc.doctype === "Sales Order") row.delivery_date = this.frm.doc.delivery_date || "";
 			row.custom_packing_detail = draft.row.custom_packing_detail;
 			this.draft = {...draft, row, message, context};
 			this.updatePreview("qty", draft.row.qty);
-			for (const [name, value] of edits) this.updatePreview(name, value);
+			for (const [name, value] of edits) {
+				if (isSales(this.frm) && ["rate", "custom_rate_including_vat", "amount", "custom_amount_including_vat", "discount_percentage", "discount_amount"].includes(name)) continue;
+				this.updatePreview(name, value);
+			}
+			if (isSales(this.frm)) {
+				for (const input of [draft.salesPriceInput, draft.salesDiscountInput].filter(Boolean)) this.updatePreview(input.field, input.value);
+			}
 			this.sync(true);
 		}
 
@@ -451,6 +519,7 @@
 			await this.flushFocused();
 			if (!this.draft) { await this.applyEdits(); this.clear(); this.changed(); this.focusScan(); return; }
 			await this.refreshDraftContext();
+			if (isSales(this.frm)) { await this.applySalesDraft(); return; }
 			const draft = this.draft, qty = flt(draft.row.qty);
 			if (this.frm.doc.doctype === "Purchase Order") {
 				draft.row.schedule_date ||= this.frm.doc.schedule_date || "";
@@ -489,17 +558,149 @@
 			await this.applyEdits(false, preparedEdits);
 			this.clear(); this.changed(); this.focusScan();
 		}
+		async applySalesDraft() {
+			const generation = this.generation;
+			const draft = this.draft, qty = flt(draft.row.qty);
+			if (qty <= 0) frappe.throw(__("Qty must be greater than zero."));
+			if (this.frm.doc.update_stock) this.validateSerials(draft.row, draft.message.item);
+			if (this.frm.doc.doctype === "Sales Order") {
+				draft.row.delivery_date ||= this.frm.doc.delivery_date || "";
+				this.dirtyFields.add("delivery_date");
+			}
+			const edits = [...this.dirtyFields].map(name => [name, draft.row[name]]);
+			for (const [name, value] of edits) {
+				if (["Float", "Currency", "Percent"].includes(this.controls[name].df.fieldtype) && flt(value) < 0)
+					frappe.throw(__("Quantities and rates cannot be negative."));
+			}
+			let row = null;
+			if (!draft.row.serial_no && !draft.row.batch_no)
+				row = window.retail.purchaseLine.lineMatch(this.frm, draft.row);
+			if (row && (row.sales_order || row.delivery_note || row.sales_invoice || row.batch_no || row.serial_no)) row = null;
+			if (row && this.frm.doc.doctype === "Sales Order" && row.delivery_date !== draft.row.delivery_date) row = null;
+			const existingPricing = row && !draft.salesPriceInput && !draft.salesDiscountInput
+				? Object.fromEntries(["rate", "price_list_rate", "base_price_list_rate", "margin_type", "margin_rate_or_amount",
+					"rate_with_margin", "base_rate_with_margin", "discount_percentage", "discount_amount"].map(name => [name, row[name]])) : null;
+			const totalQty = flt(row?.qty) + qty;
+			const target = row || (this.frm.doc.items || []).find(item => !item.item_code);
+			const context = this.context();
+			// Resolve native customer pricing for the final quantity, including
+			// quantity rules, before installing the prepared row and explicit edits.
+			const {message} = await frappe.call({method: "retail.domains.sales.invoice_item_panel.fill_line", args: {
+				doc: this.frm.doc, item_code: draft.row.item_code, uom: draft.row.uom,
+				barcode: draft.row.barcode, qty: totalQty, child_name: target?.name || draft.childName,
+			}});
+			if (generation !== this.generation) return;
+			if (context !== this.context()) frappe.throw(__("Document settings changed. Try adding the item again."));
+			if (message?.item_code !== draft.row.item_code) frappe.throw(__("Cannot resolve the selected item."));
+			row ||= target || this.frm.add_child("items");
+			window.retail.purchaseLine.applyPrepared(this.frm, row, {
+				...message, qty: totalQty, details: {...message.details, ...existingPricing},
+			});
+			row.custom_packing_detail = draft.row.custom_packing_detail;
+			for (const field of ["batch_no", "serial_no"]) {
+				if (draft.row[field] && !edits.some(([name]) => name === field)) edits.push([field, draft.row[field]]);
+			}
+			await window.retail.purchaseLine.ready(row);
+			await this.ready(row);
+			// Quantity was applied above; a repeated scan must add to an existing row.
+			const prepared = edits.filter(([name]) => name !== "qty");
+			// A matching row can have a different quantity or margin. Apply the
+			// staged unit rate last so native totals and discounts match the entry.
+			if (edits.some(([name]) => ["rate", "custom_rate_including_vat", "amount",
+				"custom_amount_including_vat", "discount_percentage", "discount_amount"].includes(name))) {
+				const rateIndex = prepared.findIndex(([name]) => name === "rate");
+				if (rateIndex >= 0) prepared.splice(rateIndex, 1);
+				prepared.push(["rate", draft.row.rate]);
+			}
+			this.salesPricing = draft;
+			this.draft = null; this.name = row.name;
+			this.dirtyFields = new Set(prepared.map(([name]) => name));
+			await this.ready(row);
+			await this.applyEdits(false, prepared);
+			await window.retail.transaction_items?.flushVatTaxRows?.(this.frm);
+			this.frm.refresh_field("items");
+			this.clear(); this.changed(); this.focusScan();
+		}
+
+		bindSalesGridDiscounts() {
+			const frm = this.frm, controller = frm.cscript;
+			if (!isSales(frm) || !controller?.apply_discount_on_item || controller.__retail_entered_discount) return;
+			controller.__retail_entered_discount = true;
+			const native = controller.apply_discount_on_item;
+			controller.apply_discount_on_item = (doc, cdt, cdn, field) => {
+				const row = locals[cdt]?.[cdn];
+				if (!allowed(frm) || !row || controller.in_apply_price_list || frm.__retail_active_pi_panel)
+					return native.call(controller, doc, cdt, cdn, field);
+				const base = row.__retail_discount_base ?? this.salesDiscountBase(row), entered = flt(row[field]);
+				if (entered < 0 || (field === "discount_percentage" ? entered > 100 : entered > base))
+					frappe.throw(__("Discount must be between zero and the entered selling price (maximum 100%)."));
+				row.__retail_discount_base = base;
+				const previous = frm.__retail_grid_discount_queue || Promise.resolve();
+				const pending = previous.catch(() => {}).then(async () => {
+					const rate = field === "discount_percentage" ? base * (1 - entered / 100) : base - entered;
+					await this.applySalesPricing(row, {row: {rate}, salesBase: base, salesDiscountInput: {field, value: entered}});
+					frm.dirty(); frm.refresh_field("items"); this.sync();
+				});
+				frm.__retail_grid_discount_queue = pending;
+				this.gridDiscountPending ||= new WeakMap();
+				this.gridDiscountPending.set(row, pending);
+				pending.finally(() => {
+					if (this.gridDiscountPending.get(row) === pending) {
+						delete row.__retail_discount_base; this.gridDiscountPending.delete(row);
+					}
+				}).catch(console.error);
+				return pending;
+			};
+		}
+
+		salesRowPreview(actual, message) {
+			const row = {...actual};
+			// A manually lowered grid rate already has an implicit catalogue
+			// discount. The panel offers a discount on that entered rate instead.
+			if (row.margin_type !== "Amount") row.discount_percentage = row.discount_amount = 0;
+			return {row, message};
+		}
+
+		salesDiscountBase(row) {
+			return row.margin_type === "Amount" && row.rate_with_margin != null
+				? flt(row.rate_with_margin) : flt(row.rate);
+		}
+		async applySalesPricing(row, preview) {
+			if (!preview?.salesPriceInput && !preview?.salesDiscountInput) return;
+			const base = flt(preview.salesBase), rate = flt(preview.row.rate);
+			if (rate < 0 || base < 0) frappe.throw(__("Selling price cannot be negative."));
+			await frappe.model.set_value(row.doctype, row.name, "rate", rate);
+			await this.ready(row);
+			// Keep the catalogue price. Native per-row margin fields carry the
+			// entered pre-discount price, so saved discounts retain their meaning.
+			Object.assign(row, {
+				margin_type: "Amount", margin_rate_or_amount: base - flt(row.price_list_rate),
+				rate_with_margin: base, base_rate_with_margin: base * flt(this.frm.doc.conversion_rate || 1),
+				discount_amount: preview.salesDiscountInput?.field === "discount_percentage"
+					? base * flt(preview.salesDiscountInput.value) / 100 : base - rate,
+				discount_percentage: preview.salesDiscountInput?.field === "discount_percentage"
+					? flt(preview.salesDiscountInput.value) : base ? (base - rate) / base * 100 : 0,
+			});
+			await this.frm.cscript.calculate_taxes_and_totals();
+			await this.ready(row);
+		}
+
 		async flushFocused() {
 			if (!this.row()) return;
-			// A mouse click focuses Add before apply runs, and Link validation on
-			// blur may still be pending. Snapshot raw edits before any preview paint.
+			// Identify edits before any callback recalculates the preview. Comparing
+			// later would mistake the old displayed amounts for new user edits and
+			// replay them over the just-entered quantity or rate.
+			const row = this.row();
 			const pending = Object.values(this.controls).filter(control => !control.df.read_only && control.$input?.[0])
-				.map(control => [control, control.get_input_value()]);
+				.map(control => [control, control.get_input_value()])
+				.filter(([control, value]) => {
+					const parsed = control.get_parsed_value(value);
+					const committed = row[control.df.fieldname];
+					const numeric = ["Float", "Currency", "Percent", "Int"].includes(control.df.fieldtype);
+					return numeric ? flt(parsed) !== flt(committed) : String(parsed ?? "") !== String(committed ?? "");
+				});
 			for (const [control, value] of pending) {
 				while (control.inside_change_event) await new Promise(resolve => setTimeout(resolve, 16));
-				const numeric = ["Float", "Currency", "Percent", "Int"].includes(control.df.fieldtype);
-				const committed = this.row()?.[control.df.fieldname];
-				if (numeric ? flt(value) === flt(committed) : String(value ?? "") === String(committed ?? "")) continue;
 				await control.parse_validate_and_set_in_model(value);
 			}
 		}
@@ -538,7 +739,7 @@
 			if (input.value.includes("\n")) input.style.height = `${Math.max(36, input.scrollHeight + 2)}px`;
 		}
 		validateSerials(row, master = this.serialMaster(row)) {
-			if (!row || this.frm.doc.doctype === "Purchase Order" || row.serial_and_batch_bundle || !Number(master.has_serial_no)) return;
+			if (!row || (isSales(this.frm) && !this.frm.doc.update_stock) || this.frm.doc.doctype === "Purchase Order" || row.serial_and_batch_bundle || !Number(master.has_serial_no)) return;
 			const count = String(row.serial_no || "").split(/\r?\n/).filter(value => value.trim()).length;
 			const expected = Math.abs((flt(row.qty) + flt(row.custom_foc_qty)) * flt(row.conversion_factor || 1));
 			if (count !== expected)
@@ -546,12 +747,18 @@
 		}
 
 		async applyEdits(checkSerialQuantity = true, preparedEdits = null) {
-			const row = this.row();
+			const preview = this.salesPricing || this.salesEdit;
+			const row = this.salesEdit ? (this.frm.doc.items || []).find(item => item.name === this.name) : this.row();
 			if (!this.dirtyFields.size) { this.error = null; return; }
-			if (!row || !allowed(this.frm)) frappe.throw(__("Select an editable purchase item first."));
+			if (!row || !allowed(this.frm)) frappe.throw(__("Select an editable item first."));
 			// Capture before callbacks repaint values. One bounded cache per user action;
 			// quantity-dependent native pricing requests are never cached.
 			const edits = preparedEdits || [...this.dirtyFields].map(name => [name, this.controls[name].get_value()]);
+			if (this.frm.doc.doctype === "Sales Order") {
+				if (!edits.some(([name]) => name === "delivery_date")) edits.push(["delivery_date", row.delivery_date || this.frm.doc.delivery_date || ""]);
+				for (const edit of edits) if (edit[0] === "delivery_date" && !edit[1]) edit[1] = this.frm.doc.delivery_date || "";
+				edits.sort((a, b) => Number(a[0] === "delivery_date") - Number(b[0] === "delivery_date"));
+			}
 			if (this.frm.doc.doctype === "Purchase Order") {
 				if (!edits.some(([name]) => name === "schedule_date")) edits.push(["schedule_date", row.schedule_date || this.frm.doc.schedule_date || ""]);
 				for (const edit of edits) if (edit[0] === "schedule_date" && !edit[1]) edit[1] = this.frm.doc.schedule_date || "";
@@ -571,6 +778,8 @@
 			this.reads = new Map(); this.frm.__retail_active_pi_panel = this;
 			try {
 				for (const [name, value] of edits) {
+					if (isSales(this.frm) && (preview?.salesPriceInput || preview?.salesDiscountInput) &&
+						["rate", "custom_rate_including_vat", "amount", "custom_amount_including_vat", "discount_percentage", "discount_amount"].includes(name)) continue;
 					if (value == row[name]) continue;
 					await this.ready(row);
 					if (["batch_no", "serial_no"].includes(name)) row.use_serial_batch_fields = 1;
@@ -578,6 +787,8 @@
 					await frappe.model.set_value(row.doctype, row.name, name, value);
 					await this.ready(row);
 				}
+				if (isSales(this.frm)) await this.applySalesPricing(row, preview);
+				delete this.salesPricing;
 				await window.retail.transaction_items?.flushVatTaxRows?.(this.frm);
 				this.dirtyFields.clear(); this.error = null;
 				this.frm.refresh_field("items"); this.sync(true); this.changed();
@@ -586,6 +797,11 @@
 		sync(force = false) {
 			this.wrapper.toggle(Boolean(allowed(this.frm)));
 			if (this.dirtyFields.size && !force) return;
+			if (this.salesEdit && !this.dirtyFields.size) {
+				const actual = (this.frm.doc.items || []).find(item => item.name === this.name);
+				if (actual) this.salesEdit = this.salesRowPreview(actual, this.salesEdit.message);
+				else this.salesEdit = null;
+			}
 			this.syncing = true;
 			try {
 				this.selector.empty().append($('<option value=""></option>').text(__("Edit existing item…")));
@@ -610,7 +826,7 @@
 					if (["batch_no", "serial_no"].includes(name)) {
 						const enabled = Number(master[name === "batch_no" ? "has_batch_no" : "has_serial_no"]);
 						control.df.read_only = !enabled || Boolean(row?.serial_and_batch_bundle); control.refresh();
-						if (row && !this.draft && !control.df.read_only) window.retail.purchase_tracking?.bindCreate(this.frm, row, name, control);
+						if (!isSales(this.frm) && row && !this.draft && !control.df.read_only) window.retail.purchase_tracking?.bindCreate(this.frm, row, name, control);
 					}
 				}
 				this.info[0].style.setProperty("--preview-count", Object.entries(this.controls).filter(([name, control]) => control.$wrapper.parent().parent()[0] === this.info[0] && control.$wrapper.parent().css("display") !== "none").length || 3);
@@ -642,7 +858,7 @@
 		.retail-pi-item-panel .pi-entry-picker-option:hover,.retail-pi-item-panel .pi-entry-picker-option:focus{background:#eaf5f4;outline:2px solid #15998e;outline-offset:-2px}
 		.retail-pi-item-panel .pi-entry-picker-empty{padding:10px;font-size:13px;color:#68788f}
 		.retail-pi-item-panel .pi-entry-heading select{max-width:280px;border:0;background:transparent;font-size:13px;color:#172033}
-		.retail-pi-item-panel .pi-entry-row{display:grid;grid-template-columns:minmax(150px,1.8fr) minmax(60px,.67fr) minmax(60px,.67fr) var(--tracking-columns, ) var(--required-by-column, ) minmax(110px,1.13fr) minmax(110px,1.13fr) 110px;gap:12px;padding:16px 16px 15px;align-items:start}
+		.retail-pi-item-panel .pi-entry-row{display:grid;grid-template-columns:minmax(150px,1.8fr) minmax(60px,.67fr) var(--foc-column,minmax(60px,.67fr)) var(--tracking-columns, ) var(--required-by-column, ) minmax(110px,1.13fr) minmax(110px,1.13fr) 110px;gap:12px;padding:16px 16px 15px;align-items:start}
 		.retail-pi-item-panel .pi-entry-cell{min-width:0}
 		.retail-pi-item-panel .frappe-control,.retail-pi-item-panel .form-group{margin-bottom:0!important}
 		.retail-pi-item-panel .control-label{font-size:13px;font-weight:400;white-space:nowrap;margin-bottom:5px;color:#172033;line-height:18px}
@@ -671,7 +887,7 @@
 
 	`).appendTo(document.head);
 
-	for (const doctype of purchaseDoctypes) frappe.ui.form.on(doctype, {
+	for (const doctype of panelDoctypes) frappe.ui.form.on(doctype, {
 		refresh(frm) {
 			compactItemSettings(frm);
 			if (!frm.__pi_item_panel && allowed(frm) && frm.fields_dict.items?.$wrapper) {
@@ -681,12 +897,13 @@
 					frm.__pi_item_panel.select($(event.target).closest(".grid-row").attr("data-name"));
 				});
 			}
-			if (frm.doc.doctype === "Purchase Invoice" && frm.__pi_item_panel) {
+			if ((frm.doc.doctype === "Purchase Invoice" || isSales(frm)) && frm.__pi_item_panel) {
 				frm.fields_dict.scan_barcode?.$wrapper
 					.css("width", "50%")
 					.insertBefore(frm.__pi_item_panel.wrapper);
 			}
 			frm.__pi_item_panel?.bindScanner();
+			frm.__pi_item_panel?.bindSalesGridDiscounts();
 			if (frm.__pi_item_panel && frm.__pi_item_panel.documentName !== frm.doc.name) {
 				frm.__pi_item_panel.clear();
 				frm.__pi_item_panel.documentName = frm.doc.name;
@@ -694,6 +911,7 @@
 			frm.__pi_item_panel?.sync();
 		},
 		async validate(frm) {
+			await frm.__retail_grid_discount_queue;
 			for (const panel of [frm.__pi_item_panel, frm.__quick_receipt?.itemPanel].filter(Boolean)) {
 				await panel.queue;
 				await panel.apply();
@@ -701,14 +919,14 @@
 			}
 		},
 	});
-	for (const name of ["update_stock", "custom_allow_selling_price", "is_return", "is_internal_supplier"]) {
-		for (const doctype of purchaseDoctypes) frappe.ui.form.on(doctype, {[name](frm) {
+	for (const name of ["update_stock", "custom_allow_selling_price", "is_return", "is_internal_supplier", "is_internal_customer", "is_pos"]) {
+		for (const doctype of panelDoctypes) frappe.ui.form.on(doctype, {[name](frm) {
 			frm.__pi_item_panel?.sync(); frm.__quick_receipt?.itemPanel?.sync();
 		}});
 	}
 	// Native grid edits and recalculations update this editor without an Item read.
 	for (const name of [...editableFields, "custom_cur_sell_rate", "custom_vat_amount", "item_code", "items_remove"]) {
-		for (const doctype of purchaseDoctypes) frappe.ui.form.on(doctype + " Item", {[name](frm) {
+		for (const doctype of panelDoctypes) frappe.ui.form.on(doctype + " Item", {[name](frm) {
 			clearTimeout(frm.__pi_panel_sync_timer);
 			frm.__pi_panel_sync_timer = setTimeout(() => {
 				frm.__pi_item_panel?.sync(); frm.__quick_receipt?.itemPanel?.sync();

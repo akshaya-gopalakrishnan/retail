@@ -101,9 +101,11 @@ def profit_values(net_sales, cogs):
 def combined_source_status(rows):
     """Keep each distinct warning once, including after repeated grouping."""
     warnings = set()
+    seen_statuses = set()
     for row in rows:
         status = row.get("source_status")
-        if status and status != "Recorded / Posted":
+        if status and status != "Recorded / Posted" and status not in seen_statuses:
+            seen_statuses.add(status)
             warnings.update(message for message in status.split("; ")
                 if message and message != "Recorded / Posted")
     return "; ".join(sorted(warnings)) or "Recorded / Posted"
@@ -785,7 +787,6 @@ def aggregate_profitability(rows, fields):
         row.return_count = len({m.invoice_no for m in members if m.is_return})
         row.item_count = len({m.item_code for m in members})
         row.average_bill_value = row.net_sales / row.invoice_count if row.invoice_count else 0
-        row.source_status = combined_source_status(members)
         if all(m.is_return for m in members):
             row.profit_percent = None
         from retail.transaction_identity import packing_breakdown
@@ -809,7 +810,6 @@ def report_result(rows, columns, groups=None):
             total.gross_sales_incl_vat = total.gross_sales + total.vat if total.vat is not None else None
             if all(r.get("bill_total") is not None for r in rows):
                 total.net_sales_incl_vat = sum(flt(r.bill_total) for r in rows)
-        total.source_status = combined_source_status(data)
         for field in ("cash_amount", "card_amount", "other_payment_amount", "credit_sales", "credit_notes_issued",
                       "credit_notes_redeemed", "credit_notes_applied", "credit_notes_unresolved", "current_customer_outstanding"):
             if any(field in row for row in rows):

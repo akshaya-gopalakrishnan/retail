@@ -114,21 +114,45 @@ class TestPurchaseInvoiceAPI(unittest.TestCase):
             with self.assertRaises(frappe.ValidationError):
                 api._batch({'batch_no':'B1'},item)
             batch.item='SKU'
-            self.assertEqual(api._batch({'batch':{'batch_id':'B1','create_if_missing':True,'expiry_date':'2040-01-01'}},item),'B1')
+            self.assertEqual(api._batch({'batch':{'batch_id':'B1','create_if_missing':False,'expiry_date':'2040-01-01'}},item),'B1')
             create.assert_not_called()
 
-    def test_batch_creation_requires_explicit_flag_and_batch_create_permission(self):
+    def test_batch_upsert_updates_dates_without_batch_permissions(self):
+        item = frappe._dict(name='SKU', has_batch_no=1)
+        batch = frappe._dict(name='B1', item='SKU', disabled=0,
+            manufacturing_date='2026-12-01', expiry_date='2027-01-01',
+            check_permission=Mock(), save=Mock())
+        batch.set = lambda key, value: batch.update({key: value})
+        with patch.object(frappe.db, 'exists', return_value=True), \
+                patch.object(frappe, 'get_doc', return_value=batch), \
+                patch.object(frappe, 'throw', side_effect=frappe.ValidationError):
+            values = {'batch': {'batch_id': 'B1', 'create_if_missing': True,
+                'expiry_date': '2027-02-01'}}
+            self.assertEqual(api._batch(values, item), 'B1')
+            self.assertEqual(batch.manufacturing_date, '2026-12-01')
+            self.assertEqual(batch.expiry_date, '2027-02-01')
+            batch.check_permission.assert_not_called()
+            batch.save.assert_called_once_with(ignore_permissions=True)
+            batch.save.reset_mock()
+            for invalid in ('bad-date', '2026-11-01'):
+                values['batch']['expiry_date'] = invalid
+                with self.assertRaises(frappe.ValidationError):
+                    api._batch(values, item)
+            batch.save.assert_not_called()
+    def test_batch_creation_requires_explicit_flag_without_batch_permissions(self):
         item = frappe._dict(name='SKU', has_batch_no=1, stock_uom='Nos')
         with patch.object(frappe.db, 'exists', return_value=False), \
                 patch.object(frappe, 'throw', side_effect=frappe.ValidationError):
             with self.assertRaises(frappe.ValidationError):
                 api._batch({'batch_no':'NEW'},item)
-        doc=Mock()
-        doc.check_permission.side_effect=frappe.PermissionError
-        with patch.object(frappe.db,'exists',return_value=False), patch.object(frappe,'new_doc',return_value=doc):
-            with self.assertRaises(frappe.PermissionError):
-                api._batch({'batch':{'batch_id':'NEW','create_if_missing':True}},item)
-            doc.insert.assert_not_called()
+        doc = frappe._dict(name='NEW', manufacturing_date=None, expiry_date=None,
+            check_permission=Mock(side_effect=frappe.PermissionError), insert=Mock())
+        with patch.object(frappe.db, 'exists', return_value=False), \
+                patch.object(frappe, 'new_doc', return_value=doc):
+            self.assertEqual(api._batch({'batch': {'batch_id': 'NEW',
+                'create_if_missing': True}}, item), 'NEW')
+            doc.check_permission.assert_not_called()
+            doc.insert.assert_called_once_with(ignore_permissions=True)
 
     def test_conflicting_batch_identity_is_rejected(self):
         with patch.object(frappe,'throw',side_effect=frappe.ValidationError):
@@ -162,7 +186,7 @@ class TestMyPurchaseInvoices(unittest.TestCase):
         with patch.object(frappe, 'get_list', side_effect=[rows, [{'total_count': 3}]]) as query:
             result = api.get_my_purchase_invoices(status='Draft', search='ABC', start='1', page_length='1')
         self.assertEqual(result, {'invoices': [dict(name='PINV-1', docstatus=0,
-            document_status='Draft', payment_status='Draft', items=[], can_edit=True, can_delete=False)], 'total_count': 3, 'has_more': True})
+            document_status='Draft', payment_status='Draft', bill_no=None, bill_date=None, items=[], can_edit=True, can_delete=False)], 'total_count': 3, 'has_more': True})
         self.permission.assert_called_once_with('Purchase Invoice', 'read', throw=True)
         self.mobile.assert_called_once_with('mobile:inventory.purchase_invoice')
         for call in query.call_args_list:
@@ -182,6 +206,21 @@ class TestMyPurchaseInvoices(unittest.TestCase):
         self.assertEqual([x['document_status'] for x in result['invoices']], ['Draft', 'Submitted', 'Cancelled'])
         self.assertEqual(result['invoices'][1]['payment_status'], 'Unpaid')
         self.assertFalse(result['has_more'])
+
+    def test_supplier_bill_fields_are_selected_in_order_and_blanks_are_null(self):
+        rows = [frappe._dict(name='PI-1', docstatus=0, status='Draft',
+                    bill_no='SUP-42', bill_date='2026-12-17'),
+                frappe._dict(name='PI-2', docstatus=0, status='Draft',
+                    bill_no='', bill_date=None)]
+        with patch.object(frappe, 'get_list', side_effect=[rows, [{'total_count': 2}]]) as query:
+            result = api.get_my_purchase_invoices()
+        fields = query.call_args_list[0].kwargs['fields']
+        index = fields.index('supplier_name')
+        self.assertEqual(fields[index + 1:index + 3], ['bill_no', 'bill_date'])
+        self.assertEqual(result['invoices'][0]['bill_no'], 'SUP-42')
+        self.assertEqual(result['invoices'][0]['bill_date'], '2026-12-17')
+        self.assertIsNone(result['invoices'][1]['bill_no'])
+        self.assertIsNone(result['invoices'][1]['bill_date'])
 
     def test_empty_results(self):
         with patch.object(frappe, 'get_list', side_effect=[[], [{'total_count': 0}]]):

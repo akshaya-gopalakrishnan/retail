@@ -336,9 +336,9 @@ Create both Item and Batch:
 }
 ```
 
-`batch` supports only `batch_id`, `create_if_missing`, `manufacturing_date`, `expiry_date`. Batch UOM is fetched from the resolved Item's stock UOM. Dates are optional and use `YYYY-MM-DD`; omitted manufacturing date uses the native default, and blank expiry may be calculated using native shelf-life settings. Explicit expiry before manufacturing date is rejected. Existing Batch dates are never overwritten.
+`batch` supports only `batch_id`, `create_if_missing`, `manufacturing_date`, `expiry_date`. Batch UOM is fetched from the resolved Item's stock UOM. Dates are optional and use `YYYY-MM-DD`; omitted manufacturing date uses the native default, and blank expiry may be calculated using native shelf-life settings. Explicit expiry before manufacturing date is rejected. With `batch.create_if_missing: true`, existing Batch dates supplied in the payload are updated. Omitted dates remain unchanged; blank/null dates clear the field subject to native validation. With the flag false or omitted, dates remain unchanged. Updates roll back if invoice saving fails.
 
-An existing batch is reused only when enabled and linked to the selected Item, with normal Batch Read permission. A missing batch requires `batch.create_if_missing: true` and native Batch Create permission. The Item must have batch tracking enabled. If both `batch_no` and `batch.batch_id` are sent, they must match. Do not combine a batch selection/object with `serial_and_batch_bundle`. The API automatically sets `use_serial_batch_fields: 1` for a resolved batch.
+An existing batch is reused only when enabled and linked to the selected Item, without a separate Batch permission check. A missing batch requires `batch.create_if_missing: true` and does not require separate Batch Create permission. The Item must have batch tracking enabled. If both `batch_no` and `batch.batch_id` are sent, they must match. Do not combine a batch selection/object with `serial_and_batch_bundle`. The API automatically sets `use_serial_batch_fields: 1` for a resolved batch.
 
 Rows without batch tracking can leave `batch_no` blank and omit `batch`. The saved response contains each resolved `invoice.items[].batch_no`. Newly created supplier, Item, Batch and draft PI save atomically; any failure rolls back all creations from the request. Retries with the same request ID/payload return the same saved invoice. This does not submit/post the invoice or receive stock.
 
@@ -916,3 +916,5 @@ and linked-record validation stay active. Computed fields are never arbitrary
 overrides; amount derives/validates rate as described above.
 
 Return creation also accepts `due_date` and item fields `item_name`, `uom`, `warehouse`, and `rate`. The UOM must match the original invoice row. Supplied names and warehouses are applied to the mapped return row; supplied non-negative rates use the same price handling as return draft edits. Omitted fields retain native mapped defaults. Native insert validates dates, warehouses and accounting.
+
+Supplier bill fields: `get_my_purchase_invoices` returns `bill_no` and `bill_date` immediately after `supplier_name` on each invoice. These contain the stored supplier invoice number and date (`YYYY-MM-DD`); each missing/blank value is returned as JSON `null`.

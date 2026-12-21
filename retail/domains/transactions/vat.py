@@ -217,6 +217,9 @@ def apply_transaction_vat_taxes(doc):
 	doc.calculate_taxes_and_totals()
 	if not _is_external_pos(doc):
 		_apply_explicit_vat_totals(doc, tax_label)
+	if doc.doctype == "Purchase Invoice" and doc.get("custom_manual_rounding"):
+		from retail.purchase_invoice_rounding import refresh_manual_rounding
+		refresh_manual_rounding(doc)
 	_refresh_total_in_words(doc)
 
 
@@ -718,6 +721,9 @@ def _is_managed_vat_row(row, tax_label):
 
 
 def _disable_rounded_total(doc):
+	if doc.doctype == "Purchase Invoice" and doc.get("custom_manual_rounding"):
+		doc.disable_rounded_total = 0
+		return
 	if doc.meta.has_field("disable_rounded_total"):
 		doc.disable_rounded_total = 1
 

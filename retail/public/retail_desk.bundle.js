@@ -15,6 +15,7 @@ import "./js/business_home_profit_cards.js";
 import "./js/invoice_search.js";
 import "./js/utils/column_preferences.js";
 import "./js/utils/scrollable_grid.js";
+import "./js/utils/viewport_scrollbar.js";
 import "./js/retail_keyboard.js";
 import "./js/document_code_list.js";
 import "./js/automatic_series_visibility.js";

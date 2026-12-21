@@ -387,7 +387,7 @@ def _require_batch_create():
 
 @frappe.whitelist(methods=["POST"])
 def create_batch(data=None, **kwargs):
-	"""Create an existing Item's Batch using native validation and stock UOM."""
+	"""Create a Batch or update supplied dates on an existing Batch."""
 	p = _payload(data, **kwargs)
 	unknown = set(p) - {"requestid", "batch_id", "item", "manufacturing_date", "expiry_date", "stock_uom"}
 	if unknown:
@@ -397,16 +397,25 @@ def create_batch(data=None, **kwargs):
 		for field in ("batch_id", "item"):
 			if not isinstance(p.get(field), str) or not p[field].strip():
 				frappe.throw(f"{field} is required.")
-		item = frappe.get_doc("Item", p.item.strip())
+		# Serialize creates for the same item, including concurrent new batch IDs.
+		item = frappe.get_doc("Item", p.item.strip(), for_update=True)
 		item.check_permission("read")
 		if item.disabled or not item.has_batch_no:
 			frappe.throw("Select an enabled Item with batch tracking.")
 		if p.get("stock_uom") and p.stock_uom != item.stock_uom:
 			frappe.throw("Batch UOM must match the Item's stock UOM.")
-		doc = frappe.new_doc("Batch")
-		doc.batch_id = p.batch_id.strip()
-		doc.item = item.name
-		doc.stock_uom = item.stock_uom
+		batch_id = p.batch_id.strip()
+		exists = bool(frappe.db.exists("Batch", batch_id))
+		if exists:
+			doc = frappe.get_doc("Batch", batch_id, for_update=True)
+			doc.check_permission("write")
+			if doc.item != item.name:
+				frappe.throw("Batch must belong to the selected Item.")
+		else:
+			doc = frappe.new_doc("Batch")
+			doc.batch_id = batch_id
+			doc.item = item.name
+			doc.stock_uom = item.stock_uom
 		for field in ("manufacturing_date", "expiry_date"):
 			if field in p:
 				value = p[field]
@@ -418,11 +427,20 @@ def create_batch(data=None, **kwargs):
 				doc.set(field, value or None)
 		if doc.manufacturing_date and doc.expiry_date and getdate(doc.expiry_date) < getdate(doc.manufacturing_date):
 			frappe.throw("Expiry Date cannot be earlier than Manufacturing Date.")
-		doc.insert()
-		return dict(status="Success", action="Created", batch_no=doc.name, batch_id=doc.batch_id,
+		if exists:
+			doc.save()
+		else:
+			doc.insert()
+		return dict(status="Success", action="Updated" if exists else "Created", batch_no=doc.name, batch_id=doc.batch_id,
 			item=doc.item, manufacturing_date=doc.manufacturing_date,
 			expiry_date=doc.expiry_date, stock_uom=doc.stock_uom)
-	return _post("create_batch", p, handler, authorize=_require_batch_create)
+	def authorize():
+		if frappe.session.user == "Guest":
+			frappe.throw("Authentication is required.", frappe.AuthenticationError)
+		batch_id = p.get("batch_id")
+		permission = "write" if isinstance(batch_id, str) and frappe.db.exists("Batch", batch_id.strip()) else "create"
+		frappe.has_permission("Batch", permission, throw=True)
+	return _post("create_batch", p, handler, authorize=authorize)
 
 
 def _settings(ctx):

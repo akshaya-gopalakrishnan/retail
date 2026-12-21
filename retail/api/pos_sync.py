@@ -217,7 +217,8 @@ def _run(sync_type, payload, handler):
 			response = execute(kind, external_reference, request, action)
 			if response.get("duplicate") and response.get("accepted_transaction"):
 				from retail.pos_settlements import audit
-				audit(frappe.get_doc("POS Accepted Transaction", response["accepted_transaction"]),
+				# Match the receipt's current read when an overlapping retry has an older snapshot.
+				audit(frappe.get_doc("POS Accepted Transaction", response["accepted_transaction"], for_update=True),
 					"Exact retry returned the immutable acceptance receipt.", "Info")
 			# Every operation above already has a durable success receipt.
 			return response

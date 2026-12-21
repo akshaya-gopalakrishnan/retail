@@ -48,6 +48,14 @@ rollback is needed. Update the asset query versions when shipping later edits.
 
 ## Validation
 
+Desk also supplies a synchronized horizontal scrollbar at the bottom of the
+visible table area for overflowing child-table containers and report DataTables
+or responsive report tables. It follows page/parent scrolling, resizing and
+column changes, supports RTL, and disappears for hidden, removed, expanded or
+nonoverflowing tables. It does not change the table's height or editing behavior.
+The bar is excluded from printing. Run the read-only, unsaved-form browser check
+with `env/bin/python apps/retail/validation/viewport_scrollbar.py`.
+
 Run `node --test apps/retail/retail/tests/test_scrollable_grid.cjs` from the bench.
 These checks load the installed native Grid source and verify the width budget,
 permission filtering, metadata, settings isolation, repeat initialization, and

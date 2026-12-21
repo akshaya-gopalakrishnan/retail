@@ -158,9 +158,10 @@ doctype_js = {
 		"public/js/forms/purchase_invoice_item_panel.js",
 		"public/js/forms/purchase_receipt_quick_entry.js",
 	],
-	"Sales Order": ["public/js/forms/purchase_packing_search.js", "public/js/forms/foc_qty.js"],
+	"Sales Order": ["public/js/forms/purchase_packing_search.js", "public/js/forms/foc_qty.js", "public/js/forms/purchase_invoice_item_panel.js"],
+	"Quotation": ["public/js/forms/purchase_packing_search.js", "public/js/forms/purchase_invoice_item_panel.js"],
 	"Delivery Note": "public/js/forms/foc_qty.js",
-	"Sales Invoice": ["public/js/forms/purchase_packing_search.js", "public/js/forms/sales_invoice.js", "public/js/forms/sales_invoice_loyalty.js"],
+	"Sales Invoice": ["public/js/forms/purchase_packing_search.js", "public/js/forms/sales_invoice.js", "public/js/forms/purchase_invoice_item_panel.js", "public/js/forms/sales_invoice_loyalty.js"],
 	"Payment Entry": "public/js/forms/payment_entry.js",
 	"POS Invoice": ["public/js/forms/foc_qty.js", "public/js/forms/pos_invoice.js"],
 	"Stock Entry": [
@@ -1380,3 +1381,19 @@ after_install.append("retail.api.stock_reconciliation.install")
 after_migrate.append("retail.api.stock_reconciliation.install")
 after_install.append("retail.api.stock_adjustment.install")
 after_migrate.append("retail.api.stock_adjustment.install")
+
+# Use the spare Purchase Invoice header space for stock and price options.
+after_sync.append("retail.purchase_invoice_layout.install")
+after_migrate.append("retail.purchase_invoice_layout.install")
+
+# Manual rounding uses native Purchase Invoice accounting and payment fields.
+override_doctype_class["Purchase Invoice"] = "retail.purchase_invoice_rounding.RetailPurchaseInvoice"
+doctype_js["Purchase Invoice"].append("public/js/forms/purchase_invoice_rounding.js")
+after_install.append("retail.purchase_invoice_rounding.install")
+after_migrate.append("retail.purchase_invoice_rounding.install")
+
+# Immediate local payment preview, after the manual-rounding totals wrapper.
+doctype_js["Purchase Invoice"].append("public/js/forms/purchase_invoice_payment.js")
+
+# Keep the complete PI appearance consistent across compatible Retail releases.
+doctype_js["Purchase Invoice"].append("public/js/forms/purchase_invoice_design.js")

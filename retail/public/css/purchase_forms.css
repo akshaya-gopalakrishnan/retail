@@ -1,0 +1,40 @@
+/* Shared purchase form layout and advisory rate highlighting (PO, PR and PI). */
+.retail-purchase-scan-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	column-gap: 12px;
+	align-items: start;
+}
+
+.retail-purchase-scan-row > .clearfix {
+	grid-column: 1 / -1;
+}
+
+.retail-purchase-scan-row > .control-input-wrapper {
+	min-width: 0;
+}
+
+.retail-purchase-scan-row > .retail-purchase-history-panel {
+	grid-column: 2;
+	grid-row: 2;
+}
+
+.retail-purchase-history-panel > .btn {
+	white-space: nowrap;
+}
+
+.retail-purchase-rate-higher {
+	box-shadow: inset 3px 0 var(--red-500, #c92a2a);
+}
+
+/* Keep stock and rate options in the fourth PI header column. */
+.form-section:has(> .section-body > [data-fieldname="custom_header_warehouse_column"]) > .section-body > .form-column {
+	flex: 0 0 25%;
+	max-width: 25%;
+}
+@media (max-width: 575.98px) {
+	.form-section:has(> .section-body > [data-fieldname="custom_header_warehouse_column"]) > .section-body > .form-column {
+		flex-basis: 100%;
+		max-width: 100%;
+	}
+}
