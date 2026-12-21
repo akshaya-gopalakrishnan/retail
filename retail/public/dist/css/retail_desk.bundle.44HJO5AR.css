@@ -1,4 +1,4 @@
-/* ../../../../../tmp/tmp-2624-Lb2hPmVWiND2/retail/retail/public/retail_desk.bundle.css */
+/* ../../../../../tmp/tmp-2214-rTH4GTgb6SgD/retail/retail/public/retail_desk.bundle.css */
 .retail-scrollable-grid .form-grid-container {
   overflow-x: auto !important;
   overflow-y: hidden !important;
@@ -1942,7 +1942,6 @@ html[data-retail-brand-theme] .indicator-pill-right:not(:empty) {
 html,
 body {
   overscroll-behavior-x: none !important;
-  overflow-x: hidden;
 }
 .retail-compact-pos-invoice .form-section .form-group {
   margin-bottom: 10px;
@@ -1953,4 +1952,71 @@ body {
 .retail-compact-pos-invoice .control-label {
   margin-bottom: 3px;
 }
-/*# sourceMappingURL=retail_desk.bundle.UZETZECW.css.map */
+.retail-viewport-scrollbar {
+  position: fixed;
+  z-index: 1035;
+  height: 18px;
+  overflow-x: scroll;
+  overflow-y: hidden;
+  background: var(--fg-color, #fff);
+  border-top: 1px solid var(--border-color, #ddd);
+  overscroll-behavior-x: contain;
+  scrollbar-width: auto;
+  scrollbar-color: #8995a3 #e9edf1;
+}
+.retail-viewport-scrollbar[hidden] {
+  display: none;
+}
+.retail-viewport-scrollbar > div {
+  height: 1px;
+}
+.retail-viewport-scrollbar::-webkit-scrollbar {
+  height: 16px;
+}
+.retail-viewport-scrollbar::-webkit-scrollbar-track {
+  background: #e9edf1;
+}
+.retail-viewport-scrollbar::-webkit-scrollbar-thumb {
+  background: #8995a3;
+  border: 3px solid #e9edf1;
+  border-radius: 8px;
+}
+@media print {
+  .retail-viewport-scrollbar {
+    display: none !important;
+  }
+}
+.retail-purchase-scan-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  -moz-column-gap: 12px;
+  column-gap: 12px;
+  align-items: start;
+}
+.retail-purchase-scan-row > .clearfix {
+  grid-column: 1/-1;
+}
+.retail-purchase-scan-row > .control-input-wrapper {
+  min-width: 0;
+}
+.retail-purchase-scan-row > .retail-purchase-history-panel {
+  grid-column: 2;
+  grid-row: 2;
+}
+.retail-purchase-history-panel > .btn {
+  white-space: nowrap;
+}
+.retail-purchase-rate-higher {
+  box-shadow: inset 3px 0 var(--red-500, #c92a2a);
+}
+.form-section:has(> .section-body > [data-fieldname=custom_header_warehouse_column]) > .section-body > .form-column {
+  flex: 0 0 25%;
+  max-width: 25%;
+}
+@media (max-width: 575.98px) {
+  .form-section:has(> .section-body > [data-fieldname=custom_header_warehouse_column]) > .section-body > .form-column {
+    flex-basis: 100%;
+    max-width: 100%;
+  }
+}
+/*# sourceMappingURL=retail_desk.bundle.44HJO5AR.css.map */

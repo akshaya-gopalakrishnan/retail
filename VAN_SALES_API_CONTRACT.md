@@ -3137,7 +3137,7 @@ Creating customers continues to use the existing customer creation defaults.
 
 Always creates an ERP draft. Existing supplier/item IDs are supported, with optional permission-checked creation of missing suppliers/items in the same request. Supplier/item dropdown APIs, the selected-item detail bundle, all supported save keys and full request examples are documented in [Purchase Invoice API Contract](PURCHASE_INVOICE_API_CONTRACT.md). This API uses native Purchase Invoice permissions and has no Van Sales assignment requirement.
 
-## General Batch create — available
+## General Batch create/update — available
 
 ```http
 POST https://<erp-domain>/api/method/retail.api.van_sales.create_batch
@@ -3164,7 +3164,7 @@ Required: `requestid`, `batch_id`, `item`. `item` is the actual Item ID from the
 
 `stock_uom` is optional: Batch UOM is always fetched from the Item's stock UOM, as in ERP Quick Entry. If supplied, it must match that stock UOM. No item/UOM creation or stock receipt occurs.
 
-Requires an authenticated ERP user with native Batch Create permission and Item Read permission. This is a general API kept in the existing Van Sales file; no Van Sales role, driver, van, session or POS counter is required.
+Requires an authenticated ERP user with native Batch Create permission for a new batch, Batch Write permission for an existing batch, and Item Read permission. This is a general API kept in the existing Van Sales file; no Van Sales role, driver, van, session or POS counter is required.
 
 Response:
 
@@ -3185,6 +3185,22 @@ Response:
 
 Use returned `batch_no` in the Purchase Invoice row together with `use_serial_batch_fields: 1`. Add the returned record to the app's item-wise Batch cache immediately, or refresh `get_pos_master_data` to download its full master row (`item_code` is the master-export key for the returned `item`).
 
-Retry with the same request ID and identical payload to receive the saved response with `duplicate: true`. Reusing that ID with changed data is rejected. An already-existing Batch ID with a new request ID is rejected by native uniqueness validation; existing batches are never overwritten.
+Retry with the same request ID and identical payload to receive the saved response with `duplicate: true`. Reusing that ID with changed data is rejected. An existing `batch_id` with a new request ID updates the supplied manufacturing/expiry dates and returns `action: "Updated"`; a new batch returns `action: "Created"`. The existing batch must belong to the supplied Item. Batch identity, Item, stock UOM, disabled state, quantities and valuation settings are preserved. Omitted dates remain unchanged on update; supplied blank/null dates clear the field subject to native Batch shelf-life/expiry validation. MFD after expiry is rejected using the final pair of dates; equal dates and past dates are accepted. Normal native Batch validation still runs. Concurrent requests for the same Item are serialized. Use a new request ID for each edit, and reuse that edit's ID only for identical retries.
+
+Example update (same endpoint):
+
+```json
+{
+  "data": {
+    "requestid": "APP-BATCH-EDIT-20261217-000001",
+    "batch_id": "POS-PENDING-3793e4cdfca828d628f1",
+    "item": "<actual ERP Item ID linked to this batch>",
+    "manufacturing_date": "2026-12-01",
+    "expiry_date": "2027-12-01"
+  }
+}
+```
+
+Updating dates changes the batch master for all stock using that batch; it does not receive stock or clear negative quantities. The embedded Purchase Invoice `batch` object also updates supplied dates on existing batches when `batch.create_if_missing: true`, without separate Batch permission checks.
 
 Verified on `retail-test.localhost`: explicit/blank dates, derived stock UOM, creation and identical retries, with test batches rolled back. App/token HTTP flow remains unverified.

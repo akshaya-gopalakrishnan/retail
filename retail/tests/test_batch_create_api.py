@@ -34,8 +34,48 @@ class TestBatchCreateAPI(unittest.TestCase):
             doc = frappe._dict(manufacturing_date=None, expiry_date=None, insert=Mock())
             doc.set = lambda key, value: doc.update({key:value})
             with self.subTest(fields=fields), patch.object(api,'_post',side_effect=lambda op,p,handler,**kw:handler()), \
-                    patch.object(frappe,'get_doc',return_value=item), patch.object(frappe,'new_doc',return_value=doc), \
+                    patch.object(frappe,'get_doc',return_value=item), patch.object(frappe,'new_doc',return_value=doc), patch.object(frappe.db,'exists',return_value=False), \
                     patch.object(frappe,'throw',side_effect=frappe.ValidationError):
                 with self.assertRaises(frappe.ValidationError):
                     api.create_batch(data=dict(batch_id='B1',**{'item':'ITEM',**fields}))
                 doc.insert.assert_not_called()
+
+    def test_upsert_preserves_identity_and_omitted_dates(self):
+        item = frappe._dict(name='ITEM', disabled=0, has_batch_no=1, stock_uom='Kg', check_permission=Mock())
+        for fields, expected_mfd, expected_expiry in (
+            ({'manufacturing_date': '2026-12-17'}, '2026-12-17', '2027-12-17'),
+            ({'expiry_date': '2028-01-01'}, '2026-01-01', '2028-01-01'),
+            ({'manufacturing_date': '2027-12-17'}, '2027-12-17', '2027-12-17'),
+            ({'manufacturing_date': None}, None, '2027-12-17'),
+        ):
+            doc = frappe._dict(name='B1', batch_id='B1', item='ITEM', stock_uom='Kg',
+                manufacturing_date='2026-01-01', expiry_date='2027-12-17',
+                check_permission=Mock(), save=Mock(), insert=Mock())
+            doc.set = lambda key, value: doc.update({key:value})
+            with self.subTest(fields=fields), patch.object(api, '_post', side_effect=lambda op,p,handler,**kw:handler()), \
+                    patch.object(frappe.db, 'exists', return_value=True), \
+                    patch.object(frappe, 'get_doc', side_effect=[item, doc]):
+                result = api.create_batch(data=dict(batch_id='B1', item='ITEM', **fields))
+            self.assertEqual(result['action'], 'Updated')
+            self.assertEqual(result['batch_no'], 'B1')
+            self.assertEqual(doc.manufacturing_date, expected_mfd)
+            self.assertEqual(doc.expiry_date, expected_expiry)
+            doc.check_permission.assert_called_once_with('write')
+            doc.save.assert_called_once_with()
+            doc.insert.assert_not_called()
+
+    def test_upsert_rejects_wrong_item_and_invalid_effective_dates(self):
+        item = frappe._dict(name='ITEM', disabled=0, has_batch_no=1, stock_uom='Kg', check_permission=Mock())
+        for batch_item, fields in (('OTHER', {}), ('ITEM', {'manufacturing_date':'2028-01-01'}),
+                                   ('ITEM', {'expiry_date':'2025-01-01'})):
+            doc = frappe._dict(name='B1', item=batch_item, manufacturing_date='2026-01-01',
+                expiry_date='2027-01-01', check_permission=Mock(), save=Mock())
+            doc.set = lambda key, value: doc.update({key:value})
+            with self.subTest(fields=fields, batch_item=batch_item), \
+                    patch.object(api, '_post', side_effect=lambda op,p,handler,**kw:handler()), \
+                    patch.object(frappe.db, 'exists', return_value=True), \
+                    patch.object(frappe, 'get_doc', side_effect=[item, doc]), \
+                    patch.object(frappe, 'throw', side_effect=frappe.ValidationError):
+                with self.assertRaises(frappe.ValidationError):
+                    api.create_batch(data=dict(batch_id='B1', item='ITEM', **fields))
+            doc.save.assert_not_called()

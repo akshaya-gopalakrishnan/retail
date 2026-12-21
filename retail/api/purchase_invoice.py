@@ -187,20 +187,21 @@ def _batch(values, item):
         frappe.throw('Selected Item does not have batch tracking enabled.')
     if values.get('serial_and_batch_bundle'):
         frappe.throw('Send batch_no/batch or serial_and_batch_bundle, not both.')
-    if frappe.db.exists('Batch', name):
-        doc = frappe.get_doc('Batch', name)
-        doc.check_permission('read')
+    exists = frappe.db.exists('Batch', name)
+    if exists:
+        doc = frappe.get_doc('Batch', name, for_update=create)
         if doc.disabled or doc.item != item.name:
             frappe.throw('Batch must be enabled and belong to the selected Item.')
-        return doc.name
-    if not create:
-        frappe.throw(f'Batch {name} does not exist. Enable batch.create_if_missing to create it.')
+        if not create:
+            return doc.name
+    else:
+        if not create:
+            frappe.throw(f'Batch {name} does not exist. Enable batch.create_if_missing to create it.')
+        doc = frappe.new_doc('Batch')
+        doc.batch_id = name
+        doc.item = item.name
+        doc.stock_uom = item.stock_uom
     from datetime import date
-    doc = frappe.new_doc('Batch')
-    doc.check_permission('create')
-    doc.batch_id = name
-    doc.item = item.name
-    doc.stock_uom = item.stock_uom
     for field in ('manufacturing_date', 'expiry_date'):
         if field in options:
             value = options[field]
@@ -212,7 +213,10 @@ def _batch(values, item):
             doc.set(field, value or None)
     if doc.manufacturing_date and doc.expiry_date and str(doc.expiry_date) < str(doc.manufacturing_date):
         frappe.throw('Expiry Date cannot be earlier than Manufacturing Date.')
-    doc.insert()
+    if exists:
+        doc.save(ignore_permissions=True)
+    else:
+        doc.insert(ignore_permissions=True)
     return doc.name
 
 
@@ -411,7 +415,7 @@ def get_my_purchase_invoices(status='All', search='', start=0, page_length=20):
                   ('name', 'supplier', 'supplier_name')} if search else None
     # Both queries use get_list so native record/user permissions also apply to counts.
     invoices = frappe.get_list('Purchase Invoice', filters=filters, or_filters=or_filters,
-        fields=['name', 'supplier', 'supplier_name', 'posting_date', 'grand_total',
+        fields=['name', 'supplier', 'supplier_name', 'bill_no', 'bill_date', 'posting_date', 'grand_total',
                 'currency', 'docstatus', 'status', 'is_return', 'return_against', 'owner', 'modified'],
         start=start, page_length=page_length, order_by='creation desc, name desc')
     counts = frappe.get_list('Purchase Invoice', filters=filters, or_filters=or_filters,
@@ -420,6 +424,8 @@ def get_my_purchase_invoices(status='All', search='', start=0, page_length=20):
     labels = {value: key for key, value in states.items()}
     items = _purchase_invoice_items(invoices)
     for invoice in invoices:
+        invoice['bill_no'] = invoice.get('bill_no') or None
+        invoice['bill_date'] = invoice.get('bill_date') or None
         invoice['items'] = items[invoice['name']]
         invoice.update(_draft_actions(invoice))
         invoice['document_status'] = labels[cint(invoice['docstatus'])]

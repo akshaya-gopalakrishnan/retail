@@ -1,7 +1,49 @@
 """Read-only Purchase Order download APIs for the mobile purchase flow."""
 import frappe
+from frappe.utils import flt
 
 from retail.api.stock_reconciliation import _integer
+
+
+@frappe.whitelist(methods=['GET'])
+def get_purchase_order(name):
+    """Download one order with native row identities and current balances."""
+    if frappe.session.user == 'Guest':
+        frappe.throw('Authentication is required.', frappe.AuthenticationError)
+    frappe.has_permission('Purchase Order', 'read', throw=True)
+    from retail.mobile_app_settings import require_workspace
+    require_workspace('mobile:inventory.purchase_invoice')
+    if not isinstance(name, str) or not name.strip():
+        frappe.throw('name must be a non-empty string.')
+    doc = frappe.get_doc('Purchase Order', name.strip())
+    doc.check_permission('read')
+    result = {field: doc.get(field) for field in (
+        'name', 'company', 'supplier', 'supplier_name', 'transaction_date',
+        'schedule_date', 'docstatus', 'status', 'currency', 'net_total',
+        'total_taxes_and_charges', 'grand_total', 'per_received', 'per_billed', 'modified')}
+    result['items'] = []
+    for row in doc.get('items'):
+        item = frappe.get_cached_doc('Item', row.item_code)
+        barcode = row.get('custom_item_barcode') or row.get('barcode')
+        if not barcode:
+            barcodes = item.get('barcodes') or []
+            barcode = next((b.barcode for b in barcodes if b.uom == row.uom), None)
+            if not barcode and row.uom == row.stock_uom:
+                barcode = item.get('custom_barcode') or next(
+                    (b.barcode for b in barcodes if not b.uom), None)
+        values = {field: row.get(field) for field in (
+            'idx', 'item_code', 'item_name', 'warehouse', 'schedule_date',
+            'uom', 'stock_uom', 'conversion_factor', 'rate', 'amount')}
+        values.update(
+            po_detail=row.name, barcode=barcode or '',
+            ordered_qty=flt(row.qty), received_qty=flt(row.received_qty),
+            remaining_to_receive_qty=max(flt(row.qty) - flt(row.received_qty), 0),
+            billed_amount=flt(row.billed_amt),
+            remaining_to_bill_amount=max(flt(row.amount) - flt(row.billed_amt), 0),
+            has_batch_no=int(item.has_batch_no or 0),
+            has_serial_no=int(item.has_serial_no or 0))
+        result['items'].append(values)
+    return result
 
 
 @frappe.whitelist(methods=['GET'])

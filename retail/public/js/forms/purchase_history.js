@@ -29,12 +29,17 @@
 	function setup(frm) {
 		if (frm._retail_history) return frm._retail_history;
 		const state = frm._retail_history = { comparisons: {}, generation: 0 };
-		state.panel = $('<div class="retail-purchase-history-panel mb-3"></div>');
+		state.panel = $('<div class="retail-purchase-history-panel"></div>');
 		$('<button type="button" class="btn btn-default btn-sm" aria-haspopup="dialog"></button>')
 			.text(__("Purchase Rate Check"))
 			.on("click", () => openRateCheck(frm))
 			.appendTo(state.panel);
-		frm.fields_dict.items.$wrapper.before(state.panel);
+		const scanGroup = frm.fields_dict.scan_barcode?.$wrapper.find(".form-group").first();
+		if (scanGroup?.length) {
+			scanGroup.addClass("retail-purchase-scan-row").append(state.panel);
+		} else {
+			frm.fields_dict.items.$wrapper.before(state.panel);
+		}
 		$(frm.wrapper).on("grid-row-render.retail_purchase_history", (_event, gridRow) => {
 			if (gridRow.grid.df.fieldname === "items") decorateRow(frm, gridRow);
 		});
@@ -141,7 +146,7 @@
 		const cell = gridRow.columns?.rate;
 		if (cell) {
 			cell.toggleClass("text-danger", Boolean(comparison?.higher));
-			cell.css("box-shadow", comparison?.higher ? "inset 3px 0 var(--red-500, #c92a2a)" : "");
+			cell.toggleClass("retail-purchase-rate-higher", Boolean(comparison?.higher));
 		}
 		gridRow.wrapper.find(".retail-row-history").remove();
 

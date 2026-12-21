@@ -427,7 +427,7 @@
 		if (!scan?.item_code || !uom) return [];
 		return (frm.doc.items || []).filter(row => row.item_code === scan.item_code && row.uom === uom
 			&& !row.custom_foc_parent && !row.serial_and_batch_bundle && !flt(row.rejected_qty)
-			&& (row.warehouse || "") === (frm.doc.set_warehouse || "")
+			&& (frm.doc.doctype === "Quotation" || (row.warehouse || "") === (frm.doc.set_warehouse || ""))
 			&& (!scan.batch_no || !row.batch_no || row.batch_no === scan.batch_no));
 	}
 
@@ -461,6 +461,7 @@
 	}
 
 	function applySelling(row, scan) {
+		if (["Sales Invoice Item", "Sales Order Item", "Quotation Item"].includes(row.doctype)) return;
 		if (!frappe.meta.has_field(row.doctype, "custom_cur_sell_rate")) return;
 		const current = flt(scan.selling_rate);
 		row.custom_cur_sell_rate = current;
@@ -589,7 +590,8 @@
 			row.rate_with_margin = flt(withMargin, digits);
 			row.rate = flt(discounted, digits);
 		}
-		if (frm.doc.set_warehouse) row.warehouse = frm.doc.set_warehouse;
+		if (frm.doc.doctype === "Sales Invoice" && frm.doc.custom_van_warehouse) row.warehouse = frm.doc.custom_van_warehouse;
+		else if (frm.doc.set_warehouse) row.warehouse = frm.doc.set_warehouse;
 		const barcode = scan.barcode || scan.search_value || details.barcode || "";
 		if (barcode) {
 			row.barcode = barcode;
@@ -614,7 +616,7 @@
 			gridRow?.refresh_field?.(field);
 		}
 		try {
-			applyVatTax(frm, scan.vat_tax);
+			if (!["Sales Invoice", "Sales Order", "Quotation"].includes(frm.doc.doctype)) applyVatTax(frm, scan.vat_tax);
 		} catch (error) {
 			console.error(error);
 		}

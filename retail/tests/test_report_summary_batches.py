@@ -8,6 +8,20 @@ from retail.retail_app.report import profitability as p
 
 
 class TestSummaryBatchReads(unittest.TestCase):
+    def test_identical_status_text_is_split_once_per_aggregation(self):
+        class CountedStatus(str):
+            splits = 0
+
+            def split(self, *args, **kwargs):
+                type(self).splits += 1
+                return super().split(*args, **kwargs)
+
+        rows = [frappe._dict(source_status=CountedStatus(
+            'Stock repost Queued: A; Stock repost Failed: B')) for _ in range(1000)]
+        self.assertEqual(p.combined_source_status(rows),
+            'Stock repost Failed: B; Stock repost Queued: A')
+        self.assertEqual(CountedStatus.splits, 1)
+
     def test_distinct_warnings_are_not_multiplied_by_grouping(self):
         rows=[frappe._dict(source_status='Stock repost Queued: A; No active GL for X'),
               frappe._dict(source_status='Stock repost Queued: A; Stock repost Failed: B'),

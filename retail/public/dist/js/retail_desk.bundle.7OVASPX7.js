@@ -902,7 +902,7 @@
       const uom = scan == null ? void 0 : scan.uom;
       if (!(scan == null ? void 0 : scan.item_code) || !uom)
         return [];
-      return (frm.doc.items || []).filter((row) => row.item_code === scan.item_code && row.uom === uom && !row.custom_foc_parent && !row.serial_and_batch_bundle && !flt(row.rejected_qty) && (row.warehouse || "") === (frm.doc.set_warehouse || "") && (!scan.batch_no || !row.batch_no || row.batch_no === scan.batch_no));
+      return (frm.doc.items || []).filter((row) => row.item_code === scan.item_code && row.uom === uom && !row.custom_foc_parent && !row.serial_and_batch_bundle && !flt(row.rejected_qty) && (frm.doc.doctype === "Quotation" || (row.warehouse || "") === (frm.doc.set_warehouse || "")) && (!scan.batch_no || !row.batch_no || row.batch_no === scan.batch_no));
     }
     function lineMatch(frm, scan) {
       const rows = lineCandidates(frm, scan);
@@ -929,6 +929,8 @@
       }
     }
     function applySelling(row, scan) {
+      if (["Sales Invoice Item", "Sales Order Item", "Quotation Item"].includes(row.doctype))
+        return;
       if (!frappe.meta.has_field(row.doctype, "custom_cur_sell_rate"))
         return;
       const current = flt(scan.selling_rate);
@@ -1055,7 +1057,9 @@ ${scan.serial_no}`.split(/\s*\n\s*/).filter(Boolean))].join("\n");
         row.rate_with_margin = flt(withMargin, digits);
         row.rate = flt(discounted, digits);
       }
-      if (frm.doc.set_warehouse)
+      if (frm.doc.doctype === "Sales Invoice" && frm.doc.custom_van_warehouse)
+        row.warehouse = frm.doc.custom_van_warehouse;
+      else if (frm.doc.set_warehouse)
         row.warehouse = frm.doc.set_warehouse;
       const barcode = scan.barcode || scan.search_value || details.barcode || "";
       if (barcode) {
@@ -1088,7 +1092,8 @@ ${scan.serial_no}`.split(/\s*\n\s*/).filter(Boolean))].join("\n");
         (_g = gridRow == null ? void 0 : gridRow.refresh_field) == null ? void 0 : _g.call(gridRow, field);
       }
       try {
-        applyVatTax(frm, scan.vat_tax);
+        if (!["Sales Invoice", "Sales Order", "Quotation"].includes(frm.doc.doctype))
+          applyVatTax(frm, scan.vat_tax);
       } catch (error) {
         console.error(error);
       }
@@ -3384,6 +3389,109 @@ ${scan.serial_no}`.split(/\s*\n\s*/).filter(Boolean))].join("\n");
       register("Item", "custom_retail_packing_detail", {
         pin_field: "barcode"
       });
+    }
+    boot();
+  })();
+
+  // ../retail/retail/public/js/utils/viewport_scrollbar.js
+  (() => {
+    const selector = ".form-grid-container, .report-wrapper .dt-scrollable, .report-wrapper .table-responsive, .report-content .dt-scrollable, .report-content .table-responsive";
+    const entries = /* @__PURE__ */ new Map();
+    let queued = false;
+    const assign = (style, key, value) => {
+      if (style[key] !== value)
+        style[key] = value;
+    };
+    function schedule() {
+      if (queued)
+        return;
+      queued = true;
+      requestAnimationFrame(update);
+    }
+    function attach(source) {
+      const bar = document.createElement("div");
+      bar.className = "retail-viewport-scrollbar";
+      bar.setAttribute("role", "region");
+      bar.setAttribute("aria-label", "Scroll table columns");
+      bar.tabIndex = 0;
+      const spacer = bar.appendChild(document.createElement("div"));
+      bar.hidden = true;
+      document.body.appendChild(bar);
+      const fromSource = () => {
+        bar.scrollLeft = source.scrollLeft;
+      };
+      bar.addEventListener("scroll", () => {
+        if (!bar.hidden && Math.abs(source.scrollLeft - bar.scrollLeft) > 1)
+          source.scrollLeft = bar.scrollLeft;
+      }, { passive: true });
+      source.addEventListener("scroll", fromSource, { passive: true });
+      const resize = new ResizeObserver(schedule);
+      resize.observe(source);
+      entries.set(source, { bar, spacer, resize, fromSource });
+    }
+    function update() {
+      queued = false;
+      document.querySelectorAll(selector).forEach((source) => {
+        if (!entries.has(source))
+          attach(source);
+      });
+      for (const [source, entry] of entries) {
+        const { bar, spacer } = entry;
+        if (!source.isConnected) {
+          entry.resize.disconnect();
+          source.removeEventListener("scroll", entry.fromSource);
+          bar.remove();
+          entries.delete(source);
+          continue;
+        }
+        const rect = source.getBoundingClientRect();
+        let left = Math.max(0, rect.left + source.clientLeft);
+        let right = Math.min(innerWidth, rect.left + source.clientLeft + source.clientWidth);
+        let top = Math.max(0, rect.top);
+        let bottom = Math.min(innerHeight, rect.bottom);
+        for (let parent = source.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+          const css = getComputedStyle(parent);
+          const bounds = parent.getBoundingClientRect();
+          if (/(auto|scroll|hidden|clip)/.test(css.overflowY)) {
+            top = Math.max(top, bounds.top);
+            bottom = Math.min(bottom, bounds.bottom);
+          }
+          if (/(auto|scroll|hidden|clip)/.test(css.overflowX)) {
+            left = Math.max(left, bounds.left);
+            right = Math.min(right, bounds.right);
+          }
+        }
+        const visible = source.getClientRects().length && source.scrollWidth > source.clientWidth + 2 && bottom - top > 48 && right - left > 80 && !source.querySelector(".grid-row-open") && /auto|scroll/.test(getComputedStyle(source).overflowX);
+        bar.hidden = !visible;
+        if (!visible)
+          continue;
+        assign(bar.style, "left", `${left}px`);
+        assign(bar.style, "top", `${bottom - 18}px`);
+        assign(bar.style, "width", `${right - left}px`);
+        assign(bar.style, "direction", getComputedStyle(source).direction);
+        assign(bar.style, "zIndex", source.closest(".modal") ? "1060" : "1035");
+        assign(spacer.style, "width", `${source.scrollWidth - source.clientWidth + right - left}px`);
+        bar.scrollLeft = source.scrollLeft;
+      }
+    }
+    function boot() {
+      if (!document.body)
+        return document.addEventListener("DOMContentLoaded", boot, { once: true });
+      new MutationObserver((records) => {
+        if (records.some((record) => {
+          var _a, _b;
+          return !((_b = (_a = record.target).closest) == null ? void 0 : _b.call(_a, ".retail-viewport-scrollbar"));
+        }))
+          schedule();
+      }).observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["class", "style", "hidden"]
+      });
+      window.addEventListener("scroll", schedule, { capture: true, passive: true });
+      window.addEventListener("resize", schedule, { passive: true });
+      schedule();
     }
     boot();
   })();
@@ -12288,4 +12396,4 @@ ${scan.serial_no}`.split(/\s*\n\s*/).filter(Boolean))].join("\n");
     ["Purchase Order", "Purchase Invoice", "Purchase Receipt"].map((doctype) => [doctype, user_grid_view_settings_default[doctype]])
   );
 })();
-//# sourceMappingURL=retail_desk.bundle.ZUCTNIKV.js.map
+//# sourceMappingURL=retail_desk.bundle.7OVASPX7.js.map
