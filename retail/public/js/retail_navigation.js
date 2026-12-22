@@ -157,6 +157,7 @@
         'staff & users': { icon: 'fa fa-user', cls: 'color-settings' },
         'user list': { icon: 'fa fa-users', cls: 'color-settings' },
         'employee list': { icon: 'fa fa-id-badge', cls: 'color-hr' },
+        'retail settings': { icon: 'fa fa-sliders', cls: 'color-settings' },
         'branding': { icon: 'fa fa-paint-brush', cls: 'color-settings' },
         'system rules': { icon: 'fa fa-gavel', cls: 'color-settings' },
         'counters': { icon: 'fa fa-arrow-up', cls: 'color-settings' },
@@ -238,6 +239,7 @@
     const DESKTOP_MEDIA = '(min-width: 992px)';
     const DIRECT_MAPPING = frappe.boot?.retail_sidebar_routes || {};
     const DOCTYPE_TO_WORKSPACE = {
+        'Retail Settings': 'Settings',
         'Voucher Card Batch': 'Promotions',
         'Voucher Card Transaction': 'Promotions',
         'Loyalty Program': 'Promotions',
@@ -306,6 +308,7 @@
         'Van Session': 'Van Sales'
     };
     const DOCTYPE_TO_CHILD = {
+        'Retail Settings': 'Retail Settings Link',
         'Apps Log': 'Apps Logs',
         'Voucher Card Batch': 'Promotions Voucher Card Batch Link',
         'Voucher Card Transaction': 'Promotions Voucher Card Batch Link',
@@ -491,6 +494,7 @@
         'Branding': 'Settings',
         'Apps Logs': 'Settings',
         'System Rules': 'Settings',
+        'Retail Settings Link': 'Settings',
         'Van Fleet': 'Van Sales',
         'Fleet': 'Van Sales',
         'Van Driver': 'Van Sales',
@@ -3459,6 +3463,17 @@
         bindOpenWorkEvents();
         bindMobileSidebarToggle();
         frappe.realtime?.on('retail_sidebar_permissions_changed', () => window.location.reload());
+        function bindPackingPriceUpdates() {
+            if (!frappe.realtime?.socket || frappe.realtime.__retail_packing_price_bound) return;
+            frappe.realtime.__retail_packing_price_bound = true;
+            frappe.realtime.on('retail_packing_price_settings_changed', settings => {
+                if (typeof settings?.auto_calculate_packing_selling_price !== 'boolean' ||
+                    typeof settings?.auto_calculate_packing_purchase_price !== 'boolean') return;
+                frappe.boot.retail_packing_price_settings = settings;
+            });
+        }
+        $(document).on('app_ready.retailPackingPriceSettings', bindPackingPriceUpdates);
+        bindPackingPriceUpdates();
 
         if (window.frappe?.router?.on) {
             frappe.router.on('change', () => {

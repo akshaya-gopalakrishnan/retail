@@ -71,6 +71,14 @@ def login(usr=None, pwd=None):
                     "detail": "Complete ERP password reset or two-factor authentication."}
         try:
             user = frappe.session.user
+            session_data = frappe.session.get("data") or {}
+            if (user not in ("Guest", "Administrator")
+                    and session_data.get("celesta_recovery_user") == user):
+                frappe.throw(
+                    "Mobile login requires a valid ERP license and an assigned user seat. "
+                    "Ask your administrator to repair Celesta License Settings, then log in again.",
+                    frappe.PermissionError,
+                )
             module = get_user_module(user)
             access = get_login_access()
             # Profile classification is metadata, never a login requirement.

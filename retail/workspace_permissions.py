@@ -13,6 +13,7 @@ MANUFACTURING_WORKSPACE_ALIASES = {
 	"Manufacturing Quality Inspection": "Quality Inspection",
 }
 SIDEBAR_DISPLAY_LABELS = {
+	"Retail Settings Link": "Retail Settings",
 	"Sales Order API Logs": "Sales Order Sync Logs",
 	"Product Conversion Link": "Product Conversion",
 	"Restaurant Table Locations Link": "Table Location",
@@ -61,6 +62,7 @@ ROLE_SIDEBAR_WORKSPACES = {
 	"Fleet Manager": {"Van Sales"},
 }
 WORKSPACE_ROUTE_PERMISSIONS = {
+	"Retail Settings Link": (("doctype", "Retail Settings"),),
 	"Apps Logs": (("doctype", "Apps Log"),),
 	"Restaurant Table Locations Link": (("doctype", "Table Location"),),
 	"Restaurant Tables Link": (("doctype", "Restaurant Table"),),
@@ -209,6 +211,7 @@ WORKSPACE_MODULES = {
 	"Business Profile": "Setup",
 	"Branding": "Setup",
 	"System Rules": "Setup",
+	"Retail Settings Link": "Setup",
 	"Van Sales": "Van Sales",
 	"Van Sales Fleet Link": "Van Sales",
 	"Van Sales Driver Link": "Van Sales",
@@ -295,6 +298,7 @@ WORKSPACE_SIDEBAR_GROUPS = {
 	"Business Profile": "Settings",
 	"Branding": "Settings",
 	"System Rules": "Settings",
+	"Retail Settings Link": "Settings",
 	"Van Sales": "Van Sales",
 	"Van Sales Fleet Link": "Van Sales",
 	"Van Sales Driver Link": "Van Sales",
@@ -471,6 +475,8 @@ def _get_blocked_modules():
 
 
 def extend_bootinfo(bootinfo):
+	from retail.retail_app.doctype.retail_settings.retail_settings import get_packing_price_settings
+	bootinfo.retail_packing_price_settings = get_packing_price_settings()
 	from retail.module_access import MODULE_ROLES, allowed
 	bootinfo.retail_module_access = {module: allowed(module) for module in MODULE_ROLES}
 	bootinfo.retail_blocked_modules = sorted(_get_blocked_modules())

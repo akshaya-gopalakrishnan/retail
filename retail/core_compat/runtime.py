@@ -20,6 +20,7 @@ def install(*args, **kwargs):
 
     install_closing_permissions()
     install_whole_bill()
+    _install_packing_price_lookup_guard(core)
     _install_purchase_master_fallback(core)
     _install_sales_master_fallback(core)
     if getattr(core.insert_item_price, "_retail_invoice_guard", False) is True:
@@ -94,6 +95,33 @@ def _install_error_response_guard():
 
     errprint._retail_broken_pipe_guard = True
     frappe.errprint = errprint
+
+
+def _install_packing_price_lookup_guard(core):
+    """Disable only unit-to-pack derivation inside native purchase-price lookup."""
+    if getattr(core.get_price_list_rate_for, "_retail_packing_calculation_guard", False) is True:
+        return
+    original = core.get_price_list_rate_for
+
+    @wraps(original)
+    def get_price_list_rate_for(args, item_code):
+        doctype = args.get("parenttype") or args.get("doctype")
+        uom, stock_uom = args.get("uom"), args.get("stock_uom")
+        if (doctype in {"Purchase Order", "Purchase Receipt", "Purchase Invoice"}
+            and uom and stock_uom and uom != stock_uom
+            and "retail" in frappe.get_installed_apps()):
+            from retail.retail_app.doctype.retail_settings.retail_settings import packing_price_calculation_enabled
+            if not packing_price_calculation_enabled("purchase"):
+                # This copy is used only by the price reader. Stock quantities,
+                # the caller's UOM and conversion factor remain authoritative.
+                lookup_args = args.copy()
+                lookup_args["stock_uom"] = uom
+                lookup_args["price_list_uom_dependant"] = 1
+                return original(lookup_args, item_code)
+        return original(args, item_code)
+
+    get_price_list_rate_for._retail_packing_calculation_guard = True
+    core.get_price_list_rate_for = get_price_list_rate_for
 
 
 def _install_purchase_master_fallback(core):

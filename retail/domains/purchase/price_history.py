@@ -48,8 +48,8 @@ def record_change(item_code, uom, old, rate, price_name, source=None):
 	source = source or {}
 	state = selling_state(item_code, uom)
 	if source.get("doctype") in ("Purchase Receipt", "Purchase Invoice"):
-		# Maintained master defaults are separately audited, and are not restored
-		# by Item Price cancellation. Packing prices retain their existing rollback.
+		# Master defaults are restored separately using guarded audit snapshots.
+		# This history remains responsible for explicit packing price revisions.
 		state.pop("item", None)
 	previous = old.get(POINTER) if old else None
 	# An untracked direct DB edit must become a new baseline, not inherit a stale chain.

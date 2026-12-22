@@ -2,7 +2,7 @@
 
 Master rates use company currency and stock UOM. VAT is recalculated from the
 Item's respective tax template, so subsequent Item saves preserve the values.
-Cancellation does not reverse maintained defaults; use Retail Item Rate Audit.
+Cancellation restores unchanged defaults using Retail Item Rate Audit snapshots.
 """
 
 import frappe
@@ -85,13 +85,15 @@ def _update_master_packings(doc, row, item, direction, net_rate, uom, factor, pa
 	from retail.domains.item.vat_pricing import _get_packing_vat_status
 
 	side = "purchase" if direction == "Purchase" else "selling"
+	from retail.retail_app.doctype.retail_settings.retail_settings import packing_price_calculation_enabled
+	automatic = packing_price_calculation_enabled(side)
 	price_list = "Standard Buying" if direction == "Purchase" else "Standard Selling"
 	currency = frappe.db.get_value("Price List", price_list, "currency")
 	price_currency_factor = _currency_factor(doc, currency)
 	vat_rate = rate_audit._get_item_direction_vat_rate(item, direction)
 	master_state = rate_audit._make_rate_state(net_rate, vat_rate)
 	prices = {item.stock_uom: net_rate}
-	if uom and uom != item.stock_uom:
+	if automatic and uom and uom != item.stock_uom:
 		prices[uom] = net_rate * factor
 
 	for packing in item.get("custom_retail_packing_detail") or []:
@@ -100,6 +102,8 @@ def _update_master_packings(doc, row, item, direction, net_rate, uom, factor, pa
 		packing_factor = flt(packing.get("conversion_factor"))
 		if not packing.get("uom") or packing_factor <= 0:
 			frappe.throw(f"Missing positive packing conversion for {item.name} / {packing.name}.")
+		if not automatic and not (side == "selling" and flt((packing_rates or {}).get(packing.uom)) > 0):
+			continue
 		packing_net_rate = net_rate * packing_factor
 		mode = packing.get(f"{side}_vat_mode") or "Excluding VAT"
 		# Requests are in price-list currency, unlike company-currency master rates.
@@ -135,7 +139,7 @@ def _update_master_packings(doc, row, item, direction, net_rate, uom, factor, pa
 		if direction == "Selling" and not (
 			packing_uom != item.stock_uom and flt((packing_rates or {}).get(packing_uom)) > 0
 		):
-			# Like the audited master, derived defaults survive purchase cancellation.
+			# Derived defaults are included in the master cancellation snapshot.
 			# Explicit document packing overrides keep their existing rollback history.
 			price_source = {**source, "doctype": "Item", "name": item.name}
 		sync_item_price(item, price_list, rate / price_currency_factor,

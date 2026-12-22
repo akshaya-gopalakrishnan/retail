@@ -1,0 +1,80 @@
+{
+ "doctype": "DocType",
+ "name": "Retail Settings",
+ "module": "Retail-app",
+ "issingle": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "general_tab",
+  "barcode_generation",
+  "auto_generate_barcode",
+  "auto_generate_packing_barcode",
+  "packing_price_calculation",
+  "auto_calculate_packing_selling_price",
+  "auto_calculate_packing_purchase_price",
+  "vat_settings_tab",
+  "company_vat_settings"
+ ],
+ "fields": [
+  {
+   "fieldname": "general_tab",
+   "fieldtype": "Tab Break",
+   "label": "General"
+  },
+  {
+   "fieldname": "barcode_generation",
+   "fieldtype": "Section Break",
+   "label": "Barcode Generation"
+  },
+  {
+   "fieldname": "auto_generate_barcode",
+   "fieldtype": "Check",
+   "label": "Auto Generate Barcode",
+   "default": "1"
+  },
+  {
+   "fieldname": "auto_generate_packing_barcode",
+   "fieldtype": "Check",
+   "label": "Auto Generate Packing Barcode",
+   "default": "1"
+  },
+  {
+   "fieldname": "packing_price_calculation",
+   "fieldtype": "Section Break",
+   "label": "Packing Price Calculation",
+   "description": "Controls automatic packing price derivation in Item Master and purchase entries. VAT and stock conversions continue normally."
+  },
+  {
+   "fieldname": "auto_calculate_packing_selling_price",
+   "fieldtype": "Check",
+   "label": "Automatically Calculate Packing Selling Prices",
+   "default": "1",
+   "description": "Disable to maintain packing selling prices manually. Existing prices and explicit price updates are preserved."
+  },
+  {
+   "fieldname": "auto_calculate_packing_purchase_price",
+   "fieldtype": "Check",
+   "label": "Automatically Calculate Packing Purchase Prices",
+   "default": "1",
+   "description": "Disable to maintain packing purchase prices manually. Existing prices and explicit price updates are preserved."
+  },
+  {
+   "fieldname": "vat_settings_tab",
+   "fieldtype": "Tab Break",
+   "label": "VAT Settings"
+  },
+  {
+   "fieldname": "company_vat_settings",
+   "fieldtype": "HTML"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  }
+ ],
+ "track_changes": 1
+}

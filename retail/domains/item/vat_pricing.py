@@ -850,13 +850,17 @@ def update_packing_vat_prices(doc):
 
 
 def _set_missing_packing_purchase_rate_from_item(doc, row):
+	from retail.retail_app.doctype.retail_settings.retail_settings import packing_price_calculation_enabled
+	if not packing_price_calculation_enabled("purchase"):
+		return
 	if flt(row.get("purchase_rate")) > 0:
 		return
 	from retail.domains.item.item_price_sync import _previous_item
 	previous = _previous_item(doc)
 	# A saved zero is deliberate, including on subsequent saves. Only new packing
 	# rows should receive a default from the maintained unit price.
-	if previous and any(old.get("uom") == row.get("uom")
+	if previous and any(
+		(row.get("name") and old.get("name") == row.get("name")) or old.get("uom") == row.get("uom")
 		for old in previous.get("custom_retail_packing_detail") or []):
 		return
 
@@ -873,11 +877,15 @@ def _set_missing_packing_purchase_rate_from_item(doc, row):
 
 def _set_missing_packing_selling_rate_from_item(doc, row):
 	"""Default empty or unscaled new rows from the stock-UOM selling rate."""
+	from retail.retail_app.doctype.retail_settings.retail_settings import packing_price_calculation_enabled
+	if not packing_price_calculation_enabled("selling"):
+		return
 
 	from retail.domains.item.item_price_sync import _previous_item
 	previous = _previous_item(doc)
 	if row.get("__retail_manual_selling_price") or (previous and any(
-		old.get("uom") == row.get("uom") for old in previous.get("custom_retail_packing_detail") or []
+		(row.get("name") and old.get("name") == row.get("name")) or old.get("uom") == row.get("uom")
+		for old in previous.get("custom_retail_packing_detail") or []
 	)):
 		return
 

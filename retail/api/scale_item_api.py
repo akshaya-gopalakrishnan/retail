@@ -5,12 +5,14 @@ from retail.domains.item.scale_export_service import export_scale_items
 
 
 @frappe.whitelist()
-def preview_scale_barcode(scale_item=1):
-	frappe.has_permission("Item", "create", throw=True)
+def preview_scale_barcode(scale_item=1, excluded=None):
+	if not (frappe.has_permission("Item", "create") or frappe.has_permission("Item", "write")):
+		raise frappe.PermissionError
 	from frappe.utils import cint
-	from retail.domains.item.scale_item_validation import get_unique_item_barcode
+	from retail.domains.item.scale_item_validation import get_next_scale_barcode, get_next_normal_barcode
 
-	return get_unique_item_barcode(scale_item=bool(cint(scale_item)))
+	excluded = frappe.parse_json(excluded) if isinstance(excluded, str) else excluded
+	return get_next_scale_barcode() if cint(scale_item) else get_next_normal_barcode(excluded or [])
 
 
 @frappe.whitelist()

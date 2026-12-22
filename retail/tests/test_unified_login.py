@@ -125,6 +125,24 @@ class TestUnifiedLogin(TestCase):
             self.assertEqual(auth.login('user', 'private')['status'], 'AuthenticationRequired')
             module.assert_not_called()
 
+    def test_repair_session_is_logged_out_before_mobile_access_is_returned(self):
+        manager = Mock()
+        manager.login.return_value = None
+        form = {}
+        session = frappe._dict(user='user@example.com', data=frappe._dict(
+            celesta_recovery_user='user@example.com'))
+        with patch.object(frappe.local, 'response', {}, create=True), patch.object(
+            frappe.local, 'login_manager', manager, create=True), patch.object(
+            frappe.local, 'session', session, create=True), patch.object(
+            frappe.local, 'form_dict', form, create=True), patch.object(
+            auth, 'get_user_module') as module:
+            with self.assertRaisesRegex(frappe.PermissionError, 'valid ERP license'):
+                auth.login('user@example.com', 'private')
+            manager.logout.assert_called_once()
+            module.assert_not_called()
+            self.sidebar_mock.assert_not_called()
+            self.assertNotIn('pwd', form)
+
     def test_van_login_returns_assignment_and_logs_out_on_invalid_assignment(self):
         from retail import login_sales_person
         ctx = frappe._dict(driver=frappe._dict(name='DRV-1'), van=frappe._dict(name='VAN-1'),

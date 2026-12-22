@@ -24,7 +24,8 @@ frappe.ui.form.on("User", {
         if (frm.doc.retail_mobile_permissions) {
             try { const data = JSON.parse(frm.doc.retail_mobile_permissions);
                 selected = new Set(data.version === 2 ? data.allowed || [] :
-                    all.filter(entry => (data.allowed || []).includes(entry.legacy_id)).map(entry => entry.id));
+                    all.filter(entry => (data.allowed || []).includes(entry.legacy_id) &&
+                        entry.id !== "mobile:stock_lookup.update_price").map(entry => entry.id));
                 for (const group of groups) {
                     if (group.children.some(child => selected.has(child.id))) selected.add(group.id);
                 } }
@@ -61,13 +62,14 @@ frappe.ui.form.on("User", {
                     const group = groups.find(group => group.id === changed.id);
                     if (group) {
                         for (const child of group.children) {
-                            if (selected.has(group.id)) selected.add(child.id);
+                            if (selected.has(group.id) && !group.optional_children) selected.add(child.id);
+                            else if (selected.has(group.id)) continue;
                             else selected.delete(child.id);
                         }
                     } else {
                         const parent = groups.find(group => group.id === changed.parent);
                         if (parent.children.some(child => selected.has(child.id))) selected.add(parent.id);
-                        else selected.delete(parent.id);
+                        else if (!parent.optional_children) selected.delete(parent.id);
                     }
                     commit();
                 },

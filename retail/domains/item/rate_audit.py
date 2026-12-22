@@ -164,10 +164,14 @@ def apply_manual_item_rate_update(item_code, direction, new_net_rate, source_doc
 def reverse_rate_audit(audit_name):
 	_require_price_manager()
 	audit = frappe.get_doc("Retail Item Rate Audit", audit_name)
+	if audit.source_doctype == "Barcode Price API Request":
+		frappe.throw(_("Use a new barcode price update request to restore these rates so the master and price lists stay synchronized."))
 	if audit.status == "Reversed":
 		frappe.throw(_("This audit entry is already reversed."))
 	if audit.action != "Update":
 		frappe.throw(_("Only update entries can be reversed."))
+	if audit.get("cancellation_processed"):
+		frappe.throw(_("Source cancellation has already evaluated this entry. Review its cancellation remarks."))
 
 	reversal = _apply_item_rate_update(
 		item_code=audit.item,
@@ -207,6 +211,10 @@ def _apply_item_rate_update(
 	reversed_audit=None,
 	remarks=None,
 ):
+	from retail.domains.purchase import master_rate_cancellation as cancellation
+	from retail.domains.purchase.price_history import lock_item
+	lock_item(item_code)
+	before_state = cancellation.capture(item_code, direction=direction, master_only=True)
 	item = frappe.get_doc("Item", item_code)
 	_validate_item_write(item)
 	old = _get_item_rate_state(item, direction)
@@ -244,6 +252,7 @@ def _apply_item_rate_update(
 	if direction == "Purchase":
 		sync_item_average_purchase_rate(item.name, fallback_rate=new["net"])
 	sync_item_master_margin(item.name)
+	cancellation.save_snapshot(audit.name, before_state, cancellation.capture(item_code, direction=direction, master_only=True))
 	return audit.name
 
 

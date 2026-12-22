@@ -11,7 +11,9 @@ def registry():
     """Mobile navigation, independent of the Desk sidebar layout."""
     definitions = [
         ("home", "Home", "Business Home", []),
-        ("stock_lookup", "Stock Lookup", "Items", []),
+        ("stock_lookup", "Stock Lookup", "Items", [
+            ("update_price", "Update Price", "Items"),
+        ]),
         ("van_sales", "Van Sales", "Van Sales", [
             ("customer", "Customer", "Van Sales Customers Link"),
             ("load_stock", "Load Stock", "Van Sales Stock Entries Link"),
@@ -27,6 +29,7 @@ def registry():
             ("purchase_return", "Purchase Return", "Purchase Returns"),
             ("stock_adjustment", "Stock Adjustment", "Stock Adjustments"),
             ("stock_take", "Stock Take", "Stock Take"),
+            ("promo_price", "Promo Price", "Promotions Promo Price Link"),
         ]),
         ("trading", "Trading", "Sales", [
             ("customers", "Customers", "Customers"),
@@ -43,6 +46,9 @@ def registry():
         group = entry(key, label, workspace)
         group["children"] = [entry(key + "." + child, title, target, group["id"])
                              for child, title, target in children]
+        if key == "stock_lookup":
+            # Lookup is usable on its own; Update Price is an optional action.
+            group["optional_children"] = True
         groups.append(group)
     return groups
 
@@ -60,7 +66,8 @@ def normalize_selection(data):
     from retail.sidebar_registry import entries as retail_entries
     if set(allowed) - {entry["id"] for entry in retail_entries()}:
         raise ValueError
-    selected = {entry["id"] for entry in entries() if entry["legacy_id"] in allowed}
+    selected = {entry["id"] for entry in entries() if entry["legacy_id"] in allowed
+                and entry["id"] != "mobile:stock_lookup.update_price"}
     for group in registry():
         if any(child["id"] in selected for child in group["children"]):
             selected.add(group["id"])
@@ -105,7 +112,8 @@ def validate_user(doc, method=None):
             deny_technical_access()
     for group in registry():
         if group["children"]:
-            chosen.discard(group["id"])
+            if not group.get("optional_children"):
+                chosen.discard(group["id"])
             if any(child["id"] in chosen for child in group["children"]):
                 chosen.add(group["id"])
     doc.set(FIELD, json.dumps({"version": 2, "allowed": sorted(chosen)}))
@@ -189,7 +197,9 @@ def require_workspace(workspace):
         return
     entry = next((entry for group in registry() for entry in [group, *group["children"]]
                   if entry["id"] == workspace or entry["workspace"] == workspace), None)
-    if not entry or entry["id"] not in selected or not enabled(entry["legacy_id"]):
+    if (not entry or entry["id"] not in selected
+            or (entry.get("parent") and entry["parent"] not in selected)
+            or not enabled(entry["legacy_id"])):
         frappe.throw("You do not have permission to access this Mobile App feature.", frappe.PermissionError)
 
 

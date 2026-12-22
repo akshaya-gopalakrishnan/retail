@@ -3204,3 +3204,10 @@ Example update (same endpoint):
 Updating dates changes the batch master for all stock using that batch; it does not receive stock or clear negative quantities. The embedded Purchase Invoice `batch` object also updates supplied dates on existing batches when `batch.create_if_missing: true`, without separate Batch permission checks.
 
 Verified on `retail-test.localhost`: explicit/blank dates, derived stock UOM, creation and identical retries, with test batches rolled back. App/token HTTP flow remains unverified.
+
+## Mobile Promo Price APIs
+
+Promo Price list, details and create/update payloads are documented in
+[PROMO_PRICE_API_CONTRACT.md](PROMO_PRICE_API_CONTRACT.md).
+These use `retail.api.promo_price` and the Inventory → Promo Price mobile
+permission, independently of Van Sales sessions.

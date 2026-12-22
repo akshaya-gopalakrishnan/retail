@@ -4724,6 +4724,7 @@ ${scan.serial_no}`.split(/\s*\n\s*/).filter(Boolean))].join("\n");
       "staff & users": { icon: "fa fa-user", cls: "color-settings" },
       "user list": { icon: "fa fa-users", cls: "color-settings" },
       "employee list": { icon: "fa fa-id-badge", cls: "color-hr" },
+      "retail settings": { icon: "fa fa-sliders", cls: "color-settings" },
       "branding": { icon: "fa fa-paint-brush", cls: "color-settings" },
       "system rules": { icon: "fa fa-gavel", cls: "color-settings" },
       "counters": { icon: "fa fa-arrow-up", cls: "color-settings" },
@@ -4805,6 +4806,7 @@ ${scan.serial_no}`.split(/\s*\n\s*/).filter(Boolean))].join("\n");
     const DESKTOP_MEDIA = "(min-width: 992px)";
     const DIRECT_MAPPING = ((_a = frappe.boot) == null ? void 0 : _a.retail_sidebar_routes) || {};
     const DOCTYPE_TO_WORKSPACE = {
+      "Retail Settings": "Settings",
       "Voucher Card Batch": "Promotions",
       "Voucher Card Transaction": "Promotions",
       "Loyalty Program": "Promotions",
@@ -4873,6 +4875,7 @@ ${scan.serial_no}`.split(/\s*\n\s*/).filter(Boolean))].join("\n");
       "Van Session": "Van Sales"
     };
     const DOCTYPE_TO_CHILD = {
+      "Retail Settings": "Retail Settings Link",
       "Apps Log": "Apps Logs",
       "Voucher Card Batch": "Promotions Voucher Card Batch Link",
       "Voucher Card Transaction": "Promotions Voucher Card Batch Link",
@@ -5058,6 +5061,7 @@ ${scan.serial_no}`.split(/\s*\n\s*/).filter(Boolean))].join("\n");
       "Branding": "Settings",
       "Apps Logs": "Settings",
       "System Rules": "Settings",
+      "Retail Settings Link": "Settings",
       "Van Fleet": "Van Sales",
       "Fleet": "Van Sales",
       "Van Driver": "Van Sales",
@@ -7855,6 +7859,19 @@ ${scan.serial_no}`.split(/\s*\n\s*/).filter(Boolean))].join("\n");
       bindOpenWorkEvents();
       bindMobileSidebarToggle();
       (_b2 = frappe.realtime) == null ? void 0 : _b2.on("retail_sidebar_permissions_changed", () => window.location.reload());
+      function bindPackingPriceUpdates() {
+        var _a3;
+        if (!((_a3 = frappe.realtime) == null ? void 0 : _a3.socket) || frappe.realtime.__retail_packing_price_bound)
+          return;
+        frappe.realtime.__retail_packing_price_bound = true;
+        frappe.realtime.on("retail_packing_price_settings_changed", (settings) => {
+          if (typeof (settings == null ? void 0 : settings.auto_calculate_packing_selling_price) !== "boolean" || typeof (settings == null ? void 0 : settings.auto_calculate_packing_purchase_price) !== "boolean")
+            return;
+          frappe.boot.retail_packing_price_settings = settings;
+        });
+      }
+      $(document).on("app_ready.retailPackingPriceSettings", bindPackingPriceUpdates);
+      bindPackingPriceUpdates();
       if ((_d = (_c2 = window.frappe) == null ? void 0 : _c2.router) == null ? void 0 : _d.on) {
         frappe.router.on("change", () => {
           if (redirectStandardHomeToBusinessHome())
@@ -11318,7 +11335,7 @@ ${scan.serial_no}`.split(/\s*\n\s*/).filter(Boolean))].join("\n");
           };
         }
         this.vat_defaults_ready = this.apply_company_vat_defaults();
-        this.generate_barcode();
+        this.barcode_settings_ready = this.setup_barcode_settings();
       }
       align_rate_checkboxes() {
         for (const [rateName, checkName] of [
@@ -11362,7 +11379,28 @@ ${scan.serial_no}`.split(/\s*\n\s*/).filter(Boolean))].join("\n");
           }
         }
       }
-      async generate_barcode(force = false) {
+      async setup_barcode_settings() {
+        const { message } = await frappe.call({ method: "retail.retail_app.doctype.retail_settings.retail_settings.get_barcode_settings" });
+        this.barcode_settings = message;
+        const field = this.dialog.fields_dict.custom_barcode;
+        field == null ? void 0 : field.$wrapper.find(".retail-generate-barcode").remove();
+        if (!message.auto_generate_barcode && field) {
+          $("<button type='button' class='btn btn-xs retail-generate-barcode'></button>").text(__("Generate Barcode")).appendTo(field.$wrapper.find(".control-label").first().parent()).on("click", async function() {
+            $(this).prop("disabled", true);
+            try {
+              await field._retail_generate();
+            } finally {
+              $(this).prop("disabled", false);
+            }
+          });
+          field._retail_generate = () => this.generate_barcode(false, true);
+        }
+        return this.generate_barcode(false, false, true);
+      }
+      async generate_barcode(force = false, manual = false, ready = false) {
+        var _a;
+        if (!ready)
+          await this.barcode_settings_ready;
         const dialog = this.dialog;
         if (!dialog.fields_dict.custom_barcode)
           return;
@@ -11377,6 +11415,14 @@ ${scan.serial_no}`.split(/\s*\n\s*/).filter(Boolean))].join("\n");
             "custom_scale_barcode_type",
             scale ? dialog.get_value("custom_scale_barcode_type") || "Weight+TotPrice" : ""
           );
+        }
+        if (!manual && !((_a = this.barcode_settings) == null ? void 0 : _a.auto_generate_barcode)) {
+          if (force && previous && [dialog.doc.__retail_scale_barcode_preview, dialog.doc.__retail_normal_barcode_preview].includes(previous)) {
+            await dialog.set_value("custom_barcode", "");
+            dialog.doc.__retail_scale_barcode_preview = null;
+            dialog.doc.__retail_normal_barcode_preview = null;
+          }
+          return;
         }
         const { message } = await frappe.call({
           method: "retail.api.scale_item_api.preview_scale_barcode",
@@ -12396,4 +12442,4 @@ ${scan.serial_no}`.split(/\s*\n\s*/).filter(Boolean))].join("\n");
     ["Purchase Order", "Purchase Invoice", "Purchase Receipt"].map((doctype) => [doctype, user_grid_view_settings_default[doctype]])
   );
 })();
-//# sourceMappingURL=retail_desk.bundle.7OVASPX7.js.map
+//# sourceMappingURL=retail_desk.bundle.AYXT5ELF.js.map

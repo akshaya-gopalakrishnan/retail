@@ -34,7 +34,10 @@
   "updated_on",
   "reverse_section",
   "reversed_audit",
-  "remarks"
+  "remarks",
+  "cancellation_before",
+  "cancellation_after",
+  "cancellation_processed"
  ],
  "fields": [
   {"fieldname": "item", "fieldtype": "Link", "in_list_view": 1, "in_standard_filter": 1, "label": "Item", "options": "Item", "reqd": 1},
@@ -63,10 +66,13 @@
   {"fieldname": "updated_on", "fieldtype": "Datetime", "in_list_view": 1, "label": "Updated On", "read_only": 1},
   {"fieldname": "reverse_section", "fieldtype": "Section Break", "label": "Reversal"},
   {"fieldname": "reversed_audit", "fieldtype": "Link", "label": "Reversed Audit", "options": "Retail Item Rate Audit", "read_only": 1},
-  {"fieldname": "remarks", "fieldtype": "Small Text", "label": "Remarks", "read_only": 1}
+  {"fieldname": "remarks", "fieldtype": "Small Text", "label": "Remarks", "read_only": 1},
+  {"fieldname": "cancellation_before", "fieldtype": "Code", "options": "JSON", "label": "Cancellation Before State", "read_only": 1, "hidden": 1},
+  {"fieldname": "cancellation_after", "fieldtype": "Code", "options": "JSON", "label": "Cancellation After State", "read_only": 1, "hidden": 1},
+  {"fieldname": "cancellation_processed", "fieldtype": "Check", "label": "Cancellation Processed", "read_only": 1, "hidden": 1}
  ],
  "links": [],
- "modified": "2026-07-11 00:00:00.000000",
+ "modified": "2026-12-21 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Retail-app",
  "name": "Retail Item Rate Audit",
