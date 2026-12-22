@@ -31,7 +31,7 @@
 				};
 			}
 			this.vat_defaults_ready = this.apply_company_vat_defaults();
-			this.generate_barcode();
+			this.barcode_settings_ready = this.setup_barcode_settings();
 		}
 
 		align_rate_checkboxes() {
@@ -75,7 +75,25 @@
 			}
 		}
 
-		async generate_barcode(force = false) {
+		async setup_barcode_settings() {
+			const {message} = await frappe.call({method: "retail.retail_app.doctype.retail_settings.retail_settings.get_barcode_settings"});
+			this.barcode_settings = message;
+			const field = this.dialog.fields_dict.custom_barcode;
+			field?.$wrapper.find(".retail-generate-barcode").remove();
+			if (!message.auto_generate_barcode && field) {
+				$("<button type='button' class='btn btn-xs retail-generate-barcode'></button>")
+					.text(__("Generate Barcode")).appendTo(field.$wrapper.find(".control-label").first().parent())
+					.on("click", async function () {
+						$(this).prop("disabled", true);
+						try { await field._retail_generate(); } finally { $(this).prop("disabled", false); }
+					});
+				field._retail_generate = () => this.generate_barcode(false, true);
+			}
+			return this.generate_barcode(false, false, true);
+		}
+
+		async generate_barcode(force = false, manual = false, ready = false) {
+			if (!ready) await this.barcode_settings_ready;
 			const dialog = this.dialog;
 			if (!dialog.fields_dict.custom_barcode) return;
 			this.set_scale_barcode_input_limit();
@@ -88,6 +106,14 @@
 					"custom_scale_barcode_type",
 					scale ? dialog.get_value("custom_scale_barcode_type") || "Weight+TotPrice" : ""
 				);
+			}
+			if (!manual && !this.barcode_settings?.auto_generate_barcode) {
+				if (force && previous && [dialog.doc.__retail_scale_barcode_preview, dialog.doc.__retail_normal_barcode_preview].includes(previous)) {
+					await dialog.set_value("custom_barcode", "");
+					dialog.doc.__retail_scale_barcode_preview = null;
+					dialog.doc.__retail_normal_barcode_preview = null;
+				}
+				return;
 			}
 			const { message } = await frappe.call({
 				method: "retail.api.scale_item_api.preview_scale_barcode",

@@ -81,9 +81,11 @@ class TestMobileAppSettings(unittest.TestCase):
     def test_mobile_registry_matches_requested_order(self):
         groups = mobile.registry()
         self.assertEqual([g["label"] for g in groups], ["Home", "Stock Lookup", "Van Sales", "Inventory", "Trading"])
+        self.assertEqual([c["label"] for c in groups[1]["children"]], ["Update Price"])
+        self.assertTrue(groups[1]["optional_children"])
         self.assertEqual([c["label"] for c in groups[2]["children"]],
                          ["Customer", "Load Stock", "Unload Stock", "Sale", "Sale Return", "Customer Payment", "Expense Entry"])
-        self.assertEqual([c["label"] for c in groups[3]["children"]], ["Supplier", "Purchase Invoice", "Purchase Return", "Stock Adjustment", "Stock Take"])
+        self.assertEqual([c["label"] for c in groups[3]["children"]], ["Supplier", "Purchase Invoice", "Purchase Return", "Stock Adjustment", "Stock Take", "Promo Price"])
         self.assertEqual([c["label"] for c in groups[4]["children"]], ["Customers", "Sales Order"])
         self.assertTrue(all(e["legacy_id"] for e in mobile.entries()))
 
@@ -94,6 +96,46 @@ class TestMobileAppSettings(unittest.TestCase):
             frappe.local.form_dict.cmd = "retail.api.van_sales.post_sales_return"
             with self.assertRaises(frappe.PermissionError):
                 mobile.guard_request()
+
+    def test_lookup_remains_allowed_when_update_price_is_unchecked(self):
+        self.value = json.dumps({"version": 2, "allowed": ["mobile:stock_lookup"]})
+        with patch("retail.sidebar_permissions.enabled", return_value=True):
+            mobile.require_workspace('mobile:stock_lookup')
+            with self.assertRaises(frappe.PermissionError):
+                mobile.require_workspace('mobile:stock_lookup.update_price')
+        pages = {'pages': [{'name': 'Items'}]}
+        with patch('retail.workspace_permissions.get_workspace_sidebar_items', return_value=pages):
+            self.assertEqual(mobile.get_permissions()['Stock Lookup'],
+                {'status': 'enabled', 'menus': {'Update Price': 'disabled'}})
+
+    def test_update_price_requires_parent_and_existing_retail_access(self):
+        child = 'mobile:stock_lookup.update_price'
+        for selected, retail_allowed, expected in (
+            ([child], True, False), (['mobile:stock_lookup', child], False, False),
+            (['mobile:stock_lookup', child], True, True),
+        ):
+            self.value = json.dumps({'version': 2, 'allowed': selected})
+            with patch('retail.sidebar_permissions.enabled', return_value=retail_allowed):
+                if expected:
+                    mobile.require_workspace(child)
+                else:
+                    with self.assertRaises(frappe.PermissionError):
+                        mobile.require_workspace(child)
+
+    def test_legacy_lookup_does_not_grant_price_update(self):
+        self.choose('Items')
+        self.assertIn('mobile:stock_lookup', mobile.selection())
+        self.assertNotIn('mobile:stock_lookup.update_price', mobile.selection())
+
+    def test_save_preserves_lookup_without_optional_action(self):
+        value = json.dumps({'version': 2, 'allowed': ['mobile:stock_lookup']})
+        doc = Mock()
+        doc.get.return_value = value
+        doc.get_doc_before_save.return_value = frappe._dict({mobile.FIELD: ''})
+        with patch('retail.access_control.is_super_admin', return_value=True):
+            mobile.validate_user(doc)
+        saved = json.loads(doc.set.call_args.args[1])
+        self.assertEqual(saved['allowed'], ['mobile:stock_lookup'])
 
     def test_load_and_unload_can_be_restricted_independently(self):
         self.value = json.dumps({"version": 2, "allowed": ["mobile:van_sales", "mobile:van_sales.load_stock"]})

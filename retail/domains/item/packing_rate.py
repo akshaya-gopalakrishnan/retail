@@ -25,6 +25,7 @@ function get_packing_base_purchase_rate(frm) {
 }
 
 function set_default_packing_purchase_rate(frm, cdt, cdn) {
+	if (frappe.boot?.retail_packing_price_settings?.auto_calculate_packing_purchase_price === false) return;
 	const row = locals[cdt][cdn];
 	if (!row.__islocal || flt(row.purchase_rate)) return;
 

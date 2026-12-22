@@ -41,7 +41,7 @@ try:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         browser_url = "http://retail-test.localhost:" + str(server.server_port)
     environment = dict(os.environ, RETAIL_SID=sid, RETAIL_OPERATOR_SID=operator_sid, RETAIL_USER=user,
-                       LD_LIBRARY_PATH="/tmp/retail-sidebar-browser-libs/extracted/usr/lib/x86_64-linux-gnu",
+                       LD_LIBRARY_PATH=os.environ.get("LD_LIBRARY_PATH", "/tmp/retail-packing-browser-libs/usr/lib/x86_64-linux-gnu"),
                        RETAIL_URL=browser_url)
     if os.environ.get("RETAIL_MENU_AUDIT") == "1":
         from retail.sidebar_registry import entries

@@ -60,6 +60,8 @@
 			}
 		},
 		refresh(frm) {
+			loadBarcodeSettings(frm, true).then(() => renderBarcodeButtons(frm));
+			setupPricingSummaryMetrics(frm);
 			setupSaveAndNew(frm);
 			setupLinkedMasterKeyboard(frm);
 			loadStockMarginCost(frm);
@@ -107,6 +109,15 @@
 		is_scale_item(frm) { return setScaleItemDefaults(frm); },
 		async custom_scale_item(frm) {
 			setScaleBarcodeInputLimit(frm);
+			const settings = await loadBarcodeSettings(frm);
+			if (!settings.auto_generate_barcode) {
+				if (frm.doc.custom_barcode && [frm.doc.__retail_scale_barcode_preview, frm.doc.__retail_normal_barcode_preview].includes(frm.doc.custom_barcode)) {
+					await frm.set_value("custom_barcode", "");
+				}
+				frm.doc.__retail_scale_barcode_preview = null;
+				frm.doc.__retail_normal_barcode_preview = null;
+				return setScaleItemDefaults(frm);
+			}
 			if (cint(frm.doc.custom_scale_item)) await previewScaleItemBarcode(frm);
 			else {
 				frm.doc.__retail_scale_barcode_preview = null;
@@ -202,8 +213,67 @@
 		);
 	}
 
-	async function ensureItemBarcode(frm) {
-		if (frm.doc.custom_barcode) return;
+	function loadBarcodeSettings(frm, reload = false) {
+		if (reload || !frm._retail_barcode_settings_ready) {
+			frm._retail_barcode_settings_ready = frappe.call({
+				method: "retail.retail_app.doctype.retail_settings.retail_settings.get_barcode_settings",
+			}).then(({message}) => (frm._retail_barcode_settings = message));
+		}
+		return frm._retail_barcode_settings_ready;
+	}
+
+	function renderBarcodeButtons(frm) {
+		const settings = frm._retail_barcode_settings;
+		if (!settings) return;
+		const editable = !frm.save_disabled && (frm.is_new() ? frappe.model.can_create("Item") : frm.perm?.[0]?.write);
+		const add = ($parent, visible, action) => {
+			if (!$parent?.length) return;
+			$parent.children(".retail-generate-barcode").remove();
+			if (!visible || !editable) return;
+			return $("<button type='button' class='btn btn-xs retail-generate-barcode'></button>")
+				.text(__("Generate Barcode")).appendTo($parent).on("click", async function(event) {
+					event.preventDefault();
+					event.stopPropagation();
+					$(this).prop("disabled", true);
+					try { await action(); } finally { $(this).prop("disabled", false); }
+				});
+		};
+		add(frm.fields_dict.custom_barcode?.$wrapper.find(".control-label").first().parent(),
+			!settings.auto_generate_barcode, () => ensureItemBarcode(frm, true));
+		const grid = frm.fields_dict.custom_retail_packing_detail?.grid;
+		add(grid?.wrapper, !settings.auto_generate_packing_barcode, async () => {
+			if (frm._retail_packing_generate_busy) return;
+			const rows = (frm.doc.custom_retail_packing_detail || []).filter(row =>
+				!row.barcode && (row.packing_uom || row.uom) && flt(row.conversion_factor) > 0);
+			if (!rows.length) {
+				frappe.msgprint(__("Add a packing row with a UOM and a positive conversion factor. Only empty barcodes are generated."));
+				return;
+			}
+			frm._retail_packing_generate_busy = true;
+			try {
+				for (const row of rows) await previewPackingBarcode(frm, row.doctype, row.name, true);
+			} finally {
+				frm._retail_packing_generate_busy = false;
+				renderBarcodeButtons(frm);
+			}
+		})?.insertAfter(grid.wrapper.children(".control-label").first())
+			.prop("disabled", !!frm._retail_packing_generate_busy);
+		if (!frm._retail_barcode_grid_events) {
+			$(frm.wrapper).on("grid-row-render.retailBarcode", (_event, gridRow) => {
+				if (gridRow.grid.df.fieldname === "custom_retail_packing_detail") renderBarcodeButtons(frm);
+			});
+			frm._retail_barcode_grid_events = true;
+		}
+	}
+
+	frappe.realtime?.on("retail_barcode_settings_changed", () => {
+		const frm = window.cur_frm;
+		if (frm?.doctype === "Item") loadBarcodeSettings(frm, true).then(() => renderBarcodeButtons(frm));
+	});
+
+	async function ensureItemBarcode(frm, manual = false) {
+		const settings = await loadBarcodeSettings(frm);
+		if ((!manual && !settings.auto_generate_barcode) || frm.doc.custom_barcode) return;
 		if (cint(frm.doc.custom_scale_item)) await previewScaleItemBarcode(frm);
 		else await frm.set_value("custom_barcode", await previewNormalItemBarcode(frm));
 		const newBarcode = frm.doc.custom_barcode;
@@ -227,7 +297,7 @@
 			return;
 		}
 		const updates = {};
-		if (!frm.doc.custom_barcode) await previewScaleItemBarcode(frm);
+		if (!frm.doc.custom_barcode) await ensureItemBarcode(frm);
 		if (!frm.doc.custom_scale_barcode_type) updates.custom_scale_barcode_type = "Weight+TotPrice";
 		updates.is_scale_item = 1;
 		updates.scale_enabled = 1;
@@ -269,10 +339,12 @@
 	async function previewScaleItemBarcode(frm) {
 		const request = (frm._scale_barcode_request || 0) + 1;
 		frm._scale_barcode_request = request;
+		const previous = frm.doc.custom_barcode;
 		const { message } = await frappe.call({
 			method: "retail.api.scale_item_api.preview_scale_barcode",
 		});
-		if (request !== frm._scale_barcode_request || !cint(frm.doc.custom_scale_item)) return;
+		if (request !== frm._scale_barcode_request || !cint(frm.doc.custom_scale_item)
+			|| frm.doc.custom_barcode !== previous) return;
 		frm.doc.__retail_scale_barcode_preview = message;
 		await frm.set_value("custom_barcode", message);
 	}
@@ -283,7 +355,7 @@
 		const previous = frm.doc.custom_barcode;
 		const { message } = await frappe.call({
 			method: "retail.api.scale_item_api.preview_scale_barcode",
-			args: { scale_item: 0 },
+			args: { scale_item: 0, excluded: JSON.stringify((frm.doc.custom_retail_packing_detail || []).map(row => row.barcode).filter(Boolean)) },
 		});
 		if (request !== frm._normal_barcode_request || cint(frm.doc.custom_scale_item)
 			|| frm.doc.custom_barcode !== previous) return frm.doc.custom_barcode;
@@ -459,6 +531,7 @@
 			if (isPackingRowProgrammaticUpdate(cdt, cdn)) return;
 			return refreshPackingVatRow(frm, cdt, cdn, "selling");
 		},
+		form_render(frm) { renderBarcodeButtons(frm); },
 		custom_retail_packing_detail_add(frm, cdt, cdn) {
 			return setPackingIdentity(frm, cdt, cdn)
 				.then(() => setPackingRowFromItemRates(frm, cdt, cdn))
@@ -495,9 +568,11 @@
 			.then(() => previewPackingBarcode(frm, cdt, cdn));
 	}
 
-	function previewPackingBarcode(frm, cdt, cdn) {
+	function previewPackingBarcode(frm, cdt, cdn, manual = false) {
 		// Serialize rows so previews in the same unsaved Item remain distinct.
 		const run = async () => {
+			const settings = await loadBarcodeSettings(frm);
+			if (!manual && !settings.auto_generate_packing_barcode) return;
 			const row = locals[cdt]?.[cdn];
 			if (!row || row.barcode || !(row.packing_uom || row.uom) || flt(row.conversion_factor) <= 0) return;
 			const excluded = [frm.doc.custom_barcode,
@@ -648,6 +723,7 @@
 				if ($header.length) $header.text(__(label));
 			});
 
+			renderBarcodeButtons(frm);
 			(frm.doc.custom_retail_packing_detail || []).forEach((row) => {
 				const gridRow = grid.grid_rows_by_docname?.[row.name];
 				const $row = gridRow?.row || gridRow?.wrapper;
@@ -736,11 +812,13 @@
 
 	function setPackingRowFromItemRates(frm, cdt, cdn, direction, overwriteSelling = false) {
 		const row = locals[cdt]?.[cdn];
-		if (!row || row.__retail_syncing_from_item) return Promise.resolve();
+		// Derive prices only for unsaved packing rows, never existing master prices.
+		if (!row || !row.__islocal || row.__retail_syncing_from_item) return Promise.resolve();
 
 		const sides = direction ? [direction] : ["purchase", "selling"];
 		const updates = {};
 		sides.forEach((side) => {
+			if (frappe.boot?.retail_packing_price_settings?.[`auto_calculate_packing_${side}_price`] === false) return;
 			const fields = packingVatFields[side];
 			const state = getItemRateState(frm, side);
 			const factor = flt(row.conversion_factor || 1) || 1;
@@ -750,7 +828,7 @@
 				&& flt(row[fields.entry], 2) === flt(unitEntry, 2);
 			// A newly seeded unit price still needs scaling; it is not a pack override.
 			if (side === "selling" && !overwriteSelling && !unscaledNewRow
-				&& (flt(row[fields.entry]) || !row.__islocal || row.__retail_manual_selling_price)) return;
+				&& (flt(row[fields.entry]) || row.__retail_manual_selling_price)) return;
 			const mode = getDefaultPackingVatMode(frm, side);
 			const net = state.net * factor;
 			const gross = state.gross * factor;
@@ -1161,7 +1239,196 @@
 		if (removed) frm.refresh_field("barcodes");
 	}
 
+	function setupPricingSummaryMetrics(frm) {
+		const fields = ["last_purchase_rate", "custom_average_purchase_rate", "valuation_rate", "custom_b2b"];
+		if (fields.some(name => !frm.fields_dict[name])) return;
+		const body = frm.fields_dict.last_purchase_rate.$wrapper.closest(".section-body");
+		if (body.hasClass("retail-item-pricing-metrics")) return;
+		body.addClass("retail-item-pricing-metrics");
+		$(`<style>
+			.retail-item-pricing-metrics > .form-column {
+				flex: 0 0 25%; max-width: 25%; min-width: 0;
+			}
+			.retail-item-empty-metric-column { display: none !important; }
+			@media (max-width: 575px) {
+				.retail-item-pricing-metrics > .form-column { flex-basis: 50%; max-width: 50%; }
+			}
+		</style>`).appendTo(body);
+		for (const name of fields.slice(2)) {
+			const field = frm.fields_dict[name];
+			const oldColumn = field.$wrapper.closest(".form-column");
+			const column = $('<div class="form-column col-sm-3"><form></form></div>').appendTo(body);
+			column.find("form").on("submit", () => false).append(field.$wrapper);
+			if (!oldColumn.find(".frappe-control").length) oldColumn.addClass("retail-item-empty-metric-column");
+		}
+	}
+
 	function hasEnteredValue(value) {
 		return value !== undefined && value !== null && value !== "";
 	}
+})();
+
+/* Edit the native company supplier default directly from Item Details. */
+(() => {
+	const query = "retail.item_supplier.supplier_query";
+	const escape = value => frappe.utils.escape_html(value || "");
+
+	async function showIdentity(frm, supplier) {
+		const editor = frm.__supplier_editor;
+		if (!editor) return;
+		const version = editor.version = (editor.version || 0) + 1;
+		if (!supplier || editor.identity_supplier !== supplier) {
+			editor.identity.empty().removeAttr("title");
+			editor.identity_supplier = null;
+		}
+		if (!supplier) return;
+		const { message } = await frappe.db.get_value("Supplier", supplier, ["supplier_name", "tax_id"]);
+		if (frm.__supplier_editor !== editor || editor.version !== version) return;
+		if (message) {
+			editor.identity_supplier = supplier;
+			const name = message.supplier_name || supplier;
+			const tax = message.tax_id ? `${__("Tax ID")}: ${message.tax_id}` : "";
+			editor.identity.attr("title", [name, tax].filter(Boolean).join("\n")).html(
+				`<strong class="retail-supplier-editor-name" title="${escape(name)}">${escape(name)}</strong>` +
+				(tax ? `<small class="retail-supplier-editor-tax text-muted" title="${escape(tax)}">${escape(tax)}</small>` : "")
+			);
+		}
+	}
+
+	async function sync(frm) {
+		const editor = frm.__supplier_editor;
+		if (!editor || editor.syncing || editor.writing_default) return;
+		const company = editor.company.get_value();
+		const supplier = (frm.doc.item_defaults || []).find(row => row.company === company)?.default_supplier || "";
+		editor.syncing = true;
+		try { await editor.supplier.set_value(supplier); }
+		finally { editor.syncing = false; }
+		editor.supplier.df.read_only = !company || !frm.perm?.[0]?.write;
+		editor.supplier.refresh();
+		await showIdentity(frm, supplier);
+		return formatGrid(frm);
+	}
+
+	async function formatGrid(frm) {
+		const grid = frm.fields_dict.item_defaults.grid;
+		grid.wrapper.addClass("retail-item-supplier-defaults");
+		if (!document.getElementById("retail-item-supplier-grid-style")) {
+			$(`<style id="retail-item-supplier-grid-style">
+				.retail-supplier-editor-name,
+				.retail-supplier-editor-tax {
+					display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+				}
+				.retail-supplier-editor-name { line-height: 16px; }
+				.retail-supplier-editor-tax { line-height: 14px; font-size: 12px; }
+				.retail-item-inventory-supplier-line {
+					display: flex; align-items: flex-start; gap: 16px; min-width: 0;
+				}
+				.retail-item-inventory-supplier-line > .retail-item-inventory-type {
+					flex: 0 0 155px; min-width: 0;
+				}
+				.retail-item-inventory-supplier-line > .retail-item-supplier-editor {
+					flex: 1 1 0; min-width: 0;
+				}
+				.retail-item-supplier-defaults .grid-body .data-row > .col {
+					height: 56px; min-height: 56px;
+				}
+				.retail-item-supplier-defaults .retail-supplier-name,
+				.retail-item-supplier-defaults .retail-supplier-reference {
+					display: block; white-space: nowrap; overflow: hidden;
+					text-overflow: ellipsis; line-height: 18px;
+				}
+			</style>`).appendTo(document.head);
+		}
+		const doc = frm.doc;
+		const ids = [...new Set((doc.item_defaults || []).map(row => row.default_supplier).filter(Boolean))];
+		const suppliers = ids.length ? await frappe.db.get_list("Supplier", {
+			filters: { name: ["in", ids] }, fields: ["name", "supplier_name", "tax_id"], limit: ids.length,
+		}) : [];
+		if (frm.doc !== doc) return;
+		const names = Object.fromEntries(suppliers.map(row => [row.name, row]));
+		frm.fields_dict.item_defaults.grid.update_docfield_property("default_supplier", "formatter", value => {
+			const row = names[value];
+			if (!row) return escape(value);
+			const reference = `${value}${row.tax_id ? ` · ${__("Tax ID")}: ${row.tax_id}` : ""}`;
+			return `<a class="retail-supplier-name" title="${escape(row.supplier_name || value)}" href="/app/supplier/${encodeURIComponent(value)}"><strong>${escape(row.supplier_name || value)}</strong></a><small class="retail-supplier-reference" title="${escape(reference)}">${escape(reference)}</small>`;
+		});
+	}
+
+	function positionSupplierEditor(frm, field) {
+		const inventory = frm.fields_dict.custom_inventory_type;
+		if (!inventory) return;
+		let row = inventory.$wrapper.parent(".retail-item-inventory-supplier-line");
+		if (!row.length) {
+			row = $('<div class="retail-item-inventory-supplier-line">').insertBefore(inventory.$wrapper);
+			inventory.$wrapper.addClass("retail-item-inventory-type").appendTo(row);
+		}
+		field.$wrapper.addClass("retail-item-supplier-editor").appendTo(row);
+	}
+
+	async function setup(frm) {
+		const field = frm.fields_dict.custom_default_supplier_editor;
+		if (!field) return;
+		positionSupplierEditor(frm, field);
+		if (frm.__supplier_editor?.doc === frm.doc) return sync(frm);
+		const doc = frm.doc;
+		const { message: context } = await frappe.call("retail.item_supplier.get_context");
+		if (frm.doc !== doc) return;
+		field.$wrapper.empty();
+		const editor = frm.__supplier_editor = { doc, syncing: true };
+		const companies = context.companies || [];
+		const companySlot = $('<div>').appendTo(field.$wrapper);
+		$('<label class="control-label">').text(__("Default Supplier")).appendTo(field.$wrapper);
+		const supplierRow = $('<div class="mb-3 retail-supplier-editor-line">').css({
+			display: "flex", alignItems: "center", gap: "10px", minWidth: 0,
+		}).appendTo(field.$wrapper);
+		const supplierSlot = $('<div>').css({ flex: "0 0 85px", minWidth: 0 }).appendTo(supplierRow);
+		editor.identity = $('<div>').css({
+			flex: "1 1 0", minWidth: 0,
+		}).appendTo(supplierRow);
+		editor.company = frappe.ui.form.make_control({
+			parent: companySlot, render_input: true,
+			df: { fieldname: "supplier_default_company", label: __("Company"), fieldtype: "Link", options: "Company",
+				get_query: () => ({ filters: { name: ["in", companies] } }),
+				onchange: () => { if (!editor.syncing) return sync(frm); } },
+		});
+		editor.supplier = frappe.ui.form.make_control({
+			parent: supplierSlot, render_input: true,
+			df: { fieldname: "supplier_default", label: __("Default Supplier"), fieldtype: "Link", options: "Supplier",
+				get_query: () => ({ query }),
+				onchange: async () => {
+					if (editor.syncing || frm.__supplier_editor !== editor) return;
+					const company = editor.company.get_value();
+					if (!company || !companies.includes(company)) return;
+					const supplier = editor.supplier.get_value() || "";
+					let row = (frm.doc.item_defaults || []).find(row => row.company === company);
+					if (!row && !supplier) return;
+					if (!row) row = frm.add_child("item_defaults", { company });
+					editor.writing_default = true;
+					try {
+						await frappe.model.set_value(row.doctype, row.name, "default_supplier", supplier);
+					} finally {
+						editor.writing_default = false;
+					}
+					frm.refresh_field("item_defaults");
+					await showIdentity(frm, supplier);
+					return formatGrid(frm);
+				} },
+		});
+		editor.supplier.$wrapper.css("margin-bottom", 0);
+		editor.supplier.$wrapper.find(".form-group").css("margin-bottom", 0);
+		editor.supplier.$wrapper.find(".clearfix, .help-box").hide();
+		editor.supplier.$wrapper.find(".control-label").addClass("sr-only");
+		const existing = (doc.item_defaults || []).filter(row => companies.includes(row.company));
+		await editor.company.set_value(existing.length === 1 ? existing[0].company : context.company || "");
+		companySlot.toggle(companies.length !== 1);
+		editor.syncing = false;
+		return sync(frm);
+	}
+
+	frappe.ui.form.on("Item", { refresh: setup });
+	frappe.ui.form.on("Item Default", {
+		default_supplier: sync,
+		company: sync,
+		item_defaults_remove: sync,
+	});
 })();

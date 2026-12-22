@@ -17,6 +17,22 @@ from retail.promotions.scheme_builder import (
 
 
 class PromoPrice(Document):
+	def autoname(self):
+		base = (self.description or "").strip()
+		if not base:
+			frappe.throw(_("Description is required."))
+		# Serialize allocations until commit/rollback, including Desk and API
+		# saves. Locking reads see names committed while this request waited.
+		key = "retail:promo-price-naming"
+		frappe.db.sql("INSERT IGNORE INTO `tabSeries` (`name`, `current`) VALUES (%s, 0)", key)
+		frappe.db.sql("SELECT `current` FROM `tabSeries` WHERE `name`=%s FOR UPDATE", key)
+		self.name = base[:140]
+		suffix = 0
+		while frappe.db.get_value("Promo Price", self.name, "name", for_update=True):
+			suffix += 1
+			ending = f" -{suffix}"
+			self.name = base[:140 - len(ending)] + ending
+
 	def validate(self):
 		validate_active_dates(self)
 		ensure_products(self.products)
@@ -60,7 +76,18 @@ class PromoPrice(Document):
 
 	def sync_promotional_scheme(self):
 		before = self.get_doc_before_save()
-		retained = self.unchanged_scheme_links(before)
+		toggled = bool(before and bool(before.disabled) != bool(self.disabled))
+		retained = self.unchanged_scheme_links(before, ignore_disabled=toggled)
+		if toggled:
+			# Preserve the existing schemes/rules when only enabled state changes.
+			# Native scheme save propagates the flag to its existing Pricing Rules.
+			for name in set(retained.values()):
+				scheme = frappe.get_doc("Promotional Scheme", name)
+				scheme.disable = self.disabled
+				for slab in scheme.price_discount_slabs:
+					slab.disable = self.disabled
+				scheme.save(ignore_permissions=True)
+				sync_scheme_hours(self, scheme)
 		old_links = {link.promotional_scheme for link in self.get("linked_schemes") or []}
 		if before:
 			old_links.update(link.promotional_scheme for link in before.get("linked_schemes") or [])
@@ -104,7 +131,7 @@ class PromoPrice(Document):
 		update_linked_schemes(self)
 
 
-	def unchanged_scheme_links(self, before):
+	def unchanged_scheme_links(self, before, *, ignore_disabled=False):
 		"""Keep native schemes only for unchanged rows with intact generated rules."""
 		if not before or len(before.products) != len(before.get("linked_schemes") or []):
 			return {}
@@ -112,23 +139,24 @@ class PromoPrice(Document):
 		current_rows = {row.name: row for row in self.products}
 		for old_row, link in zip(before.products, before.linked_schemes):
 			row = current_rows.get(old_row.name)
-			if row and _scheme_signature(self, row) == _scheme_signature(before, old_row):
+			if row and _scheme_signature(self, row, ignore_disabled=ignore_disabled) == _scheme_signature(before, old_row, ignore_disabled=ignore_disabled):
 				candidates[row.name] = link.promotional_scheme
 		if not candidates:
 			return {}
 		names = list(set(candidates.values()))
 		intact = set(frappe.get_all("Promotional Scheme",
-			filters={"name": ["in", names], "disable": self.disabled or 0}, pluck="name"))
+			filters={"name": ["in", names], "disable": (before.disabled if ignore_disabled else self.disabled) or 0}, pluck="name"))
 		rules = set(frappe.get_all("Pricing Rule",
 			filters={"promotional_scheme": ["in", names]}, pluck="promotional_scheme"))
 		return {row: name for row, name in candidates.items() if name in intact and name in rules}
 
 
-def _scheme_signature(doc, row):
+def _scheme_signature(doc, row, *, ignore_disabled=False):
 	"""Only fields consumed by native scheme construction and scheduling."""
 	return (
 		tuple(doc.get(field) or "" for field in ("description", "company", "currency", "promotion_scope")),
-		tuple(flt(doc.get(field)) for field in ("disabled", "min_qty", "max_qty", "min_sales_value", "priority")),
+		tuple(flt(doc.get(field)) for field in ("disabled", "min_qty", "max_qty", "min_sales_value", "priority")
+			if field != "disabled" or not ignore_disabled),
 		tuple(str(getdate(doc.get(field))) if doc.get(field) else "" for field in ("active_from", "active_to")),
 		tuple(str(get_time(doc.get(field))) if doc.get(field) is not None and doc.get(field) != "" else ""
 			for field in ("active_from_time", "active_to_time")),

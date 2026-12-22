@@ -53,7 +53,16 @@
 		}
 	}
 
-	const handlers = { refresh: setupBillFields, onload_post_render: setupBillFields };
+	function refreshCompany(frm) {
+		setupBillFields(frm);
+		frm.toggle_display([
+			"custom_item_vat_defaults", "custom_default_purchase_vat_template",
+			"custom_default_sales_vat_template", "custom_default_purchase_rate_includes_vat",
+			"custom_default_sales_rate_includes_vat", "custom_item_vat_defaults_column",
+			"custom_trading_invoice_vat", "custom_enable_trading_sales_vat",
+		], false);
+	}
+	const handlers = { refresh: refreshCompany, onload_post_render: refreshCompany };
 	for (const fieldname of BILL_FIELDS) {
 		handlers[fieldname] = (frm) => requestAnimationFrame(() => resize(frm.fields_dict[fieldname]?.$input?.[0]));
 	}

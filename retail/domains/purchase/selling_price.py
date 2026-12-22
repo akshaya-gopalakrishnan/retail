@@ -158,6 +158,14 @@ def set_selling_price_margins(doc, method=None):
 
 
 def update_selected_selling_prices(doc, method=None):
+	from retail.domains.purchase.master_rate_cancellation import begin_update, finish_update
+	if not doc.flags.get("retail_master_rate_before"):
+		begin_update(doc)
+	_update_selected_selling_prices(doc, method)
+	finish_update(doc)
+
+
+def _update_selected_selling_prices(doc, method=None):
 	if doc.doctype not in PURCHASE_DOCTYPES or doc.get("is_return"):
 		return
 	from retail.domains.purchase.price_history import lock_item, sync_selling_state
@@ -210,6 +218,8 @@ def _packing_requests(row):
 
 def _packing_prices(item):
 	from retail.domains.item.item_price_sync import get_item_price_barcode
+	from retail.retail_app.doctype.retail_settings.retail_settings import packing_price_calculation_enabled
+	automatic = packing_price_calculation_enabled("selling")
 	stock_rate = get_standard_selling_rate(item.name, item.stock_uom)
 	rows = [{"uom": item.stock_uom, "conversion_factor": 1}]
 	seen = {item.stock_uom}
@@ -220,7 +230,7 @@ def _packing_prices(item):
 	for row in rows:
 		row.update(item_code=item.name, barcode=get_item_price_barcode(item.name, row["uom"]),
 			current_rate=get_standard_selling_rate(item.name, row["uom"]),
-			suggested_rate=stock_rate * row["conversion_factor"],
+			suggested_rate=(stock_rate * row["conversion_factor"] if automatic or row["uom"] == item.stock_uom else get_standard_selling_rate(item.name, row["uom"])),
 			vat_rate=get_item_selling_vat_rate(item.name))
 	return rows
 
@@ -274,7 +284,8 @@ def get_standard_selling_rate(item_code, uom=None):
 	stock_listed = _selling_price_list_rate(item_code, stock_uom)
 	stock = flt(stock_listed) if stock_listed is not None else flt(item.custom_sales_net_rate or item.standard_rate)
 	factor = flt(packing.conversion_factor) if packing else 0
-	if stock and factor:
+	from retail.retail_app.doctype.retail_settings.retail_settings import packing_price_calculation_enabled
+	if stock and factor and packing_price_calculation_enabled("selling"):
 		return flt(stock * factor, 2)
 	return 0
 

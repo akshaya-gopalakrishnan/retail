@@ -6,6 +6,7 @@ import frappe
 from frappe import _
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.utils import cint, flt
+from retail.retail_app.doctype.retail_settings.retail_settings import barcode_generation_enabled
 
 
 DEFAULT_SCALE_PREFIX = "99"
@@ -21,7 +22,11 @@ def is_scale_item(doc) -> bool:
 
 
 def ensure_item_barcode(doc, method=None):
-	"""Ensure Item custom barcode is always populated and unique."""
+	"""Honor automation switches while validating manual and generated values."""
+	automatic = barcode_generation_enabled()
+	preview = (doc.get("__retail_scale_barcode_preview") if is_scale_item(doc)
+		else doc.get("__retail_normal_barcode_preview"))
+	requested = bool(preview and preview == doc.get("custom_barcode"))
 	barcode = (doc.get("custom_barcode") or "").strip()
 	if is_scale_item(doc) and doc.get("__retail_scale_barcode_preview") == barcode:
 		barcode = ""
@@ -30,7 +35,7 @@ def ensure_item_barcode(doc, method=None):
 		barcode = ""
 		doc.__retail_normal_barcode_preview = None
 	previous = doc.get_doc_before_save()
-	if previous and is_scale_item(previous) != is_scale_item(doc):
+	if automatic and previous and is_scale_item(previous) != is_scale_item(doc):
 		if barcode == (previous.get("custom_barcode") or "").strip():
 			barcode = ""
 
@@ -40,6 +45,9 @@ def ensure_item_barcode(doc, method=None):
 		validate_unique_item_barcodes(doc, barcode)
 		doc.custom_barcode = barcode
 		return
+
+	if not automatic and not requested:
+		frappe.throw(_("Enter a Barcode or click Generate Barcode before saving."))
 
 	reserved = [row.get("barcode") for row in doc.get("custom_retail_packing_detail") or []
 		if row.get("barcode") and row.get("barcode") != row.get("__retail_packing_barcode_preview")]
@@ -53,7 +61,7 @@ def validate_unique_item_barcodes(doc, barcode):
 	# Use the allocation lock for manual entries too. Current reads below see
 	# the preceding save even when this transaction already has a snapshot.
 	frappe.db.sql("select name from `tabDocType` where name = 'Item' for update")
-	barcodes = {barcode}
+	barcodes = {barcode} if barcode else set()
 	for row in doc.get("custom_retail_packing_detail") or []:
 		value = (row.get("barcode") or "").strip()
 		if value and value != row.get("__retail_packing_barcode_preview"):
@@ -120,7 +128,7 @@ def get_next_scale_barcode():
 	# below see committed barcodes even if this transaction already has a snapshot.
 	frappe.db.sql("select name from `tabDocType` where name = 'Item' for update")
 	used = set()
-	for table, field in (("tabItem", "custom_barcode"), ("tabItem Barcode", "barcode")):
+	for table, field in (("tabItem", "custom_barcode"), ("tabItem Barcode", "barcode"), ("tabRetail Packing Detail", "barcode")):
 		rows = frappe.db.sql(
 			f"select `{field}` from `{table}` "
 			f"where `{field}` like '99%' and char_length(`{field}`) = 7 for update"
@@ -328,6 +336,7 @@ def disable_legacy_scale_barcode_script():
 
 def ensure_packing_barcodes(doc, method=None):
 	"""Allocate only on save; editable previews never consume sequence numbers."""
+	automatic = barcode_generation_enabled(packing=True)
 	rows = doc.get("custom_retail_packing_detail") or []
 	reserved = {doc.get("custom_barcode")}
 	reserved.update(row.get("barcode") for row in doc.get("barcodes") or [])
@@ -336,7 +345,9 @@ def ensure_packing_barcodes(doc, method=None):
 	for row in rows:
 		if not (row.get("packing_uom") or row.get("uom")) or flt(row.get("conversion_factor")) <= 0:
 			continue
-		if not row.get("barcode") or row.get("barcode") == row.get("__retail_packing_barcode_preview"):
+		requested = bool(row.get("__retail_packing_barcode_preview")
+			and row.get("barcode") == row.get("__retail_packing_barcode_preview"))
+		if (automatic and not row.get("barcode")) or requested:
 			row.barcode = get_next_normal_barcode(reserved)
 			row.__retail_packing_barcode_preview = None
 			reserved.add(row.barcode)

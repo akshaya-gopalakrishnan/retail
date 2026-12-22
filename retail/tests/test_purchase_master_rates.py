@@ -55,7 +55,7 @@ class TestPurchaseMasterRates(unittest.TestCase):
             conversion_factor=12, base_net_rate=120, net_rate=60,
             custom_upd_sell_price=1, custom_new_sell_rate=180)
         self.doc = frappe._dict(doctype='Purchase Receipt', name='PR', company='Company',
-            currency='USD', conversion_rate=2, custom_update_item_master_rates=1,
+            currency='USD', conversion_rate=2, custom_update_item_master_rates=1, flags=frappe._dict(),
             custom_allow_selling_price=1, items=[self.row])
 
     def test_disabled_and_returns_do_not_write(self):
@@ -260,8 +260,10 @@ class TestPurchaseMasterRates(unittest.TestCase):
                          {'net': 100, 'vat': 0, 'gross': 100})
 
     def test_equal_price_still_updates_master_and_disabled_checkbox_does_not(self):
-        from retail.domains.purchase import price_history
-        with patch.object(price_history, 'lock_item'), patch.object(price_history, 'sync_selling_state') as sync, patch.object(
+        from retail.domains.purchase import price_history, master_rate_cancellation
+        with patch.object(master_rate_cancellation, 'begin_update'), patch.object(
+            master_rate_cancellation, 'finish_update'
+        ), patch.object(price_history, 'lock_item'), patch.object(price_history, 'sync_selling_state') as sync, patch.object(
             master_rates, 'update_purchase_master_rates'
         ), patch.object(master_rates, 'update_selling_master_rate') as master, patch.object(
             frappe, 'get_doc', return_value=self.item

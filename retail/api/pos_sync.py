@@ -1705,6 +1705,7 @@ def _catalog_master_data(warehouse, modified_after=None):
 		if not item.get("item_code"):
 			item.item_code = item.name
 	item_codes = [item.item_code for item in items if item.item_code]
+	_apply_master_default_suppliers(items, warehouse)
 	from retail.pos_serials import apply_master_batches, apply_master_serials
 	apply_master_serials(items, warehouse)
 	apply_master_batches(items, warehouse)
@@ -1793,6 +1794,35 @@ def _catalog_master_data(warehouse, modified_after=None):
 			limit_page_length=0,
 		),
 	}
+
+
+def _apply_master_default_suppliers(items, warehouse):
+	if not items:
+		return
+	company = (frappe.db.get_value("Warehouse", warehouse, "company") if warehouse else None)
+	company = company or frappe.db.get_single_value("Global Defaults", "default_company")
+	defaults_by_item = {}
+	for row in frappe.get_all(
+		"Item Default",
+		filters={"parent": ["in", [item.name for item in items]],
+			"parenttype": "Item", "parentfield": "item_defaults"},
+		fields=["parent", "company", "default_supplier"],
+		order_by="idx asc", limit_page_length=0,
+	):
+		defaults_by_item.setdefault(row.parent, []).append(row)
+	for item in items:
+		rows = defaults_by_item.get(item.name, [])
+		row = next((row for row in rows if row.company == company), None)
+		if not warehouse and len(rows) == 1:
+			row = rows[0]
+		supplier = row.default_supplier if row else None
+		# Keep the requested JSON field order without changing existing values.
+		fields = list(item.items())
+		item.clear()
+		for key, value in fields:
+			item[key] = value
+			if key == "item_group":
+				item["default_supplier"] = supplier or None
 
 
 def _pos_payment_modes(modified_filter):

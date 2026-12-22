@@ -50,7 +50,9 @@ frappe.listview_settings["Item"].refresh = function (listview) {
 	arrangeRetailItemFilters(listview);
 };
 
+const retail_item_previous_onload = frappe.listview_settings["Item"].onload;
 frappe.listview_settings["Item"].onload = function (listview) {
+	retail_item_previous_onload?.call(this, listview);
 	const wrapper = listview.filter_area.standard_filters_wrapper;
 	const brand = listview.page.fields_dict.brand || listview.page.add_field({
 		fieldname: "brand",

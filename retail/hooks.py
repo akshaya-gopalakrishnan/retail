@@ -70,6 +70,7 @@ website_redirects = [
 ]
 
 boot_session = "retail.workspace_permissions.extend_bootinfo"
+extend_bootinfo = ["retail.retail_app.doctype.retail_settings.retail_settings.extend_packing_price_bootinfo"]
 
 # Demo generation is disabled; setup and migrations must not create business records.
 
@@ -350,16 +351,16 @@ doc_events = {
 			"retail.domains.purchase.selling_price.set_selling_price_margins",
 		],
 		"on_submit": [
+			"retail.domains.purchase.master_rate_cancellation.begin_update",
 			"retail.domains.purchase.order.sync_balance_qty_from_transaction",
 			"retail.domains.item.average_purchase_rate.sync_average_purchase_rates",
 			"retail.domains.item.item_price_sync.sync_latest_transaction_item_prices",
 			"retail.domains.purchase.selling_price.update_selected_selling_prices",
+			"retail.domains.purchase.master_rate_cancellation.finish_update",
 		],
 		"on_cancel": [
 			"retail.domains.purchase.order.sync_balance_qty_from_transaction",
-			"retail.domains.item.average_purchase_rate.sync_average_purchase_rates",
-			"retail.domains.item.item_price_sync.recalculate_transaction_item_prices",
-			"retail.domains.purchase.price_history.rollback_selling_prices",
+			"retail.domains.purchase.master_rate_cancellation.cancel_rates",
 		],
 		"on_update_after_submit": [
 			"retail.domains.purchase.order.sync_balance_qty_from_transaction",
@@ -377,16 +378,16 @@ doc_events = {
 			"retail.domains.purchase.selling_price.set_selling_price_margins",
 		],
 		"on_submit": [
+			"retail.domains.purchase.master_rate_cancellation.begin_update",
 			"retail.domains.purchase.order.sync_balance_qty_from_transaction",
 			"retail.domains.item.average_purchase_rate.sync_average_purchase_rates",
 			"retail.domains.item.item_price_sync.sync_latest_transaction_item_prices",
 			"retail.domains.purchase.selling_price.update_selected_selling_prices",
+			"retail.domains.purchase.master_rate_cancellation.finish_update",
 		],
 		"on_cancel": [
 			"retail.domains.purchase.order.sync_balance_qty_from_transaction",
-			"retail.domains.item.average_purchase_rate.sync_average_purchase_rates",
-			"retail.domains.item.item_price_sync.recalculate_transaction_item_prices",
-			"retail.domains.purchase.price_history.rollback_selling_prices",
+			"retail.domains.purchase.master_rate_cancellation.cancel_rates",
 		],
 		"on_update_after_submit": [
 			"retail.domains.purchase.order.sync_balance_qty_from_transaction",
@@ -1182,6 +1183,8 @@ has_permission["Sales Order API Log"] = "retail.sales_order_api_log.has_permissi
 permission_query_conditions["Sales Order API Log"] = "retail.sales_order_api_log.query_conditions"
 
 after_migrate.append("retail.patches.show_item_default_supplier.execute")
+after_migrate.append("retail.item_supplier.install")
+after_install.append("retail.item_supplier.install")
 after_sync.append("retail.patches.show_item_default_supplier.execute")
 
 # Additive schema coverage: fresh sites skip historical migration patches.
@@ -1397,3 +1400,28 @@ doctype_js["Purchase Invoice"].append("public/js/forms/purchase_invoice_payment.
 
 # Keep the complete PI appearance consistent across compatible Retail releases.
 doctype_js["Purchase Invoice"].append("public/js/forms/purchase_invoice_design.js")
+
+# Stock Status supplier follows the native Item Defaults for each company.
+after_install.append("retail.stock_status_supplier.install")
+after_migrate.append("retail.stock_status_supplier.install")
+for _supplier_dt, _supplier_event, _supplier_handler in (
+	("Bin", "before_insert", "retail.stock_status_supplier.set_supplier"),
+	("Item", "on_update", "retail.stock_status_supplier.item_updated"),
+	("Warehouse", "on_update", "retail.stock_status_supplier.warehouse_updated"),
+):
+	_supplier_handlers = doc_events.setdefault(_supplier_dt, {}).get(_supplier_event, [])
+	if isinstance(_supplier_handlers, str):
+		_supplier_handlers = [_supplier_handlers]
+	doc_events[_supplier_dt][_supplier_event] = [*_supplier_handlers, _supplier_handler]
+
+# Item list mirrors the native supplier editor without adding a second form control.
+after_install.append("retail.item_list_supplier.install")
+after_migrate.append("retail.item_list_supplier.install")
+for _supplier_dt, _supplier_event, _supplier_handler in (
+	("Item", "before_save", "retail.item_list_supplier.set_supplier"),
+	("Global Defaults", "on_update", "retail.item_list_supplier.sync_items"),
+):
+	_supplier_handlers = doc_events.setdefault(_supplier_dt, {}).get(_supplier_event, [])
+	if isinstance(_supplier_handlers, str):
+		_supplier_handlers = [_supplier_handlers]
+	doc_events[_supplier_dt][_supplier_event] = [*_supplier_handlers, _supplier_handler]

@@ -78,6 +78,7 @@ class TestInstallPortability(unittest.TestCase):
 			"retail.install.prepare_fixture_doctypes", "retail.backend_sales_admin.install",
 			"retail.mobile_app_settings.install",
 			"retail.api.stock_reconciliation.install", "retail.api.stock_adjustment.install",
+			"retail.purchase_invoice_rounding.install",
 		])
 		self.assertIn("retail.delegated_access.install", hooks.after_sync)
 		self.assertIn("retail.delegated_access.install", hooks.after_migrate)

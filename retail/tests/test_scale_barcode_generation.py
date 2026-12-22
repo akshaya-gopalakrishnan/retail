@@ -7,6 +7,11 @@ from retail.domains.item import scale_item_validation as scale
 
 
 class TestScaleBarcodeGeneration(unittest.TestCase):
+	def setUp(self):
+		automatic = patch.object(scale, "barcode_generation_enabled", return_value=True)
+		automatic.start()
+		self.addCleanup(automatic.stop)
+
 	def test_preview_is_reallocated_on_save_and_retained_on_second_hook(self):
 		doc = MagicMock()
 		values = {"custom_scale_item": 1, "custom_barcode": "9900001",
@@ -27,7 +32,7 @@ class TestScaleBarcodeGeneration(unittest.TestCase):
 
 	def test_fills_first_gap_and_checks_child_barcodes(self):
 		with patch.object(frappe.db, "sql", side_effect=[
-			[], [("9900001",), ("9900004",)], [("9900002",)],
+			[], [("9900001",), ("9900004",)], [("9900002",)], [],
 		]) as query:
 			self.assertEqual(scale.get_unique_item_barcode(scale_item=True), "9900003")
 			self.assertIn("for update", query.call_args_list[0].args[0])
@@ -35,7 +40,7 @@ class TestScaleBarcodeGeneration(unittest.TestCase):
 
 	def test_exhaustion_does_not_fall_back_to_duplicates_or_zero(self):
 		rows = [(f"99{number:05d}",) for number in range(1, 100000)]
-		with patch.object(frappe.db, "sql", side_effect=[[], rows, []]):
+		with patch.object(frappe.db, "sql", side_effect=[[], rows, [], []]):
 			with self.assertRaises(frappe.ValidationError):
 				scale.get_unique_item_barcode(scale_item=True)
 
@@ -119,6 +124,11 @@ class TestScaleBarcodeGeneration(unittest.TestCase):
 
 
 class TestPackingBarcodeGeneration(unittest.TestCase):
+	def setUp(self):
+		automatic = patch.object(scale, "barcode_generation_enabled", return_value=True)
+		automatic.start()
+		self.addCleanup(automatic.stop)
+
 	def test_saved_packing_and_unsaved_exclusions_share_normal_sequence(self):
 		with patch.object(frappe.db, "sql", side_effect=[[], [], [], [(scale.normal_barcode(1),)]]):
 			self.assertEqual(scale.get_next_normal_barcode([scale.normal_barcode(2)]), scale.normal_barcode(3))
@@ -137,3 +147,72 @@ class TestPackingBarcodeGeneration(unittest.TestCase):
 			self.assertIsNone(rows[0].__retail_packing_barcode_preview)
 			scale.ensure_packing_barcodes(doc)
 			self.assertEqual(allocate.call_count, 2)
+
+
+class TestBarcodeAutomationSettings(unittest.TestCase):
+	def test_disabled_master_requires_explicit_generation_or_manual_entry(self):
+		doc = frappe._dict(custom_scale_item=0, custom_barcode="", name="NEW")
+		doc.get_doc_before_save = lambda: None
+		with patch.object(scale, "barcode_generation_enabled", return_value=False), patch.object(scale, "get_unique_item_barcode") as allocate:
+			with self.assertRaises(frappe.ValidationError):
+				scale.ensure_item_barcode(doc)
+			allocate.assert_not_called()
+
+	def test_manual_button_previews_reallocate_when_automation_disabled(self):
+		for is_scale, marker, barcode in ((0, "__retail_normal_barcode_preview", "2000000000015"), (1, "__retail_scale_barcode_preview", "9900001")):
+			doc = frappe._dict(custom_scale_item=is_scale, custom_barcode=barcode, name="NEW")
+			doc[marker] = barcode
+			doc.get_doc_before_save = lambda: None
+			with patch.object(scale, "barcode_generation_enabled", return_value=False), patch.object(scale, "get_unique_item_barcode", return_value=barcode) as allocate, patch.object(scale, "validate_unique_item_barcodes"):
+				scale.ensure_item_barcode(doc)
+				allocate.assert_called_once()
+				self.assertEqual(doc.custom_barcode, barcode)
+
+	def test_disabled_packing_preserves_blank_and_manual_but_allocates_clicked_row(self):
+		rows = [frappe._dict(packing_uom="Box", conversion_factor=10, barcode=""),
+			frappe._dict(packing_uom="Carton", conversion_factor=20, barcode="manual"),
+			frappe._dict(packing_uom="Pack", conversion_factor=5, barcode="preview", __retail_packing_barcode_preview="preview")]
+		doc = frappe._dict(custom_barcode="master", custom_retail_packing_detail=rows)
+		with patch.object(scale, "barcode_generation_enabled", return_value=False), patch.object(scale, "get_next_normal_barcode", return_value="allocated") as allocate, patch.object(scale, "validate_unique_item_barcodes"):
+			scale.ensure_packing_barcodes(doc)
+			self.assertEqual([r.barcode for r in rows], ["", "manual", "allocated"])
+			allocate.assert_called_once()
+
+	def test_scale_generator_checks_packing_barcodes(self):
+		with patch.object(frappe.db, "sql", side_effect=[[], [], [], [("9900001",)]]):
+			self.assertEqual(scale.get_next_scale_barcode(), "9900002")
+
+
+class TestBarcodeSaveIntegration(unittest.TestCase):
+	def test_disabled_automation_manual_buttons_save_unique_master_and_packings(self):
+		frappe.db.savepoint("barcode_settings_save")
+		try:
+			group = frappe.db.get_value("Item Group", {"is_group": 0}, "name") or "All Item Groups"
+			preview = scale.get_next_normal_barcode()
+			with patch.object(scale, "barcode_generation_enabled", return_value=False):
+				def save_item(label, barcode, is_scale=0):
+					doc = frappe.get_doc({"doctype": "Item", "item_code": "_Test Barcode " + frappe.generate_hash(length=10),
+						"item_name": label, "item_group": group, "stock_uom": "Nos", "is_stock_item": 0,
+						"custom_scale_item": is_scale, "custom_barcode": barcode,
+						"custom_retail_packing_detail": [{"packing_uom": "Nos", "conversion_factor": 1}]})
+					doc.set("__retail_scale_barcode_preview" if is_scale else "__retail_normal_barcode_preview", barcode)
+					return doc.insert(ignore_permissions=True)
+				first = save_item("Barcode test first", preview)
+				second = save_item("Barcode test second", preview)
+				self.assertNotEqual(first.custom_barcode, second.custom_barcode)
+				self.assertEqual(len(first.custom_barcode), 13)
+				self.assertFalse(first.custom_retail_packing_detail[0].barcode)
+				scale_item = save_item("Barcode scale test", scale.get_next_scale_barcode(), 1)
+				self.assertEqual(len(scale_item.custom_barcode), 7)
+				row = second.custom_retail_packing_detail[0]
+				row.barcode = scale.get_next_normal_barcode()
+				row.set("__retail_packing_barcode_preview", row.barcode)
+				second.save(ignore_permissions=True)
+				self.assertEqual(len(row.barcode), 13)
+				self.assertNotIn(row.barcode, [first.custom_barcode, second.custom_barcode])
+				duplicate = save_item("Barcode duplicate test", scale.get_next_normal_barcode())
+				duplicate.custom_barcode = first.custom_barcode
+				with self.assertRaises(frappe.ValidationError):
+					duplicate.save(ignore_permissions=True)
+		finally:
+			frappe.db.rollback(save_point="barcode_settings_save")

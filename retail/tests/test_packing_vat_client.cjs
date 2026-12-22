@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const handlers = {};
 const cdt = 'Retail Packing Detail';
-const row = {doctype: cdt, name: 'ROW', conversion_factor: 1, packing_margin: 0};
+const row = {doctype: cdt, name: 'ROW', __islocal: 1, conversion_factor: 1, packing_margin: 0};
 const frm = {doc: {doctype: "Item", name: "ITEM", custom_tax: 'VAT5', custom_purchase_tax_template: 'VAT5', custom_retail_packing_detail: [row]}, fields_dict: {},
  set_value: async values => Object.assign(frm.doc, values), refresh_field() {}};
 const locals = {[cdt]: {ROW: row}, Item: {ITEM: frm.doc}};
@@ -77,5 +77,44 @@ vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname, '../publ
   assert.equal(row.selling_gross_rate, gross);
   assert.equal(row.selling_net_rate, net);
  }
+ // Switches preserve manual prices while VAT continues to recalculate.
+ frappe.boot = {retail_packing_price_settings: {
+  auto_calculate_packing_selling_price: false, auto_calculate_packing_purchase_price: false}};
+ Object.assign(row, {selling_rate: 105, selling_vat_mode: 'Including VAT',
+  purchase_rate: 50, purchase_vat_mode: 'Excluding VAT', __islocal: 1});
+ writes = 0;
+ await handlers.Item.custom_sales_rate_entry(frm);
+ await handlers.Item.custom_purchase_rate_entry(frm);
+ assert.equal(row.selling_rate, 105);
+ assert.equal(row.purchase_rate, 50);
+ await handlers[cdt].selling_rate(frm, cdt, 'ROW');
+ assert.equal(row.selling_net_rate, 100);
+ assert.equal(row.selling_gross_rate, 105);
+ frappe.boot.retail_packing_price_settings.auto_calculate_packing_selling_price = true;
+ writes = 0;
+ await handlers.Item.custom_sales_rate_entry(frm);
+ assert.notEqual(row.selling_rate, 105);
+ // Saved prices, including zero, must survive enabled automatic defaults.
+ Object.assign(frm.doc,{custom_sales_rate_entry:105,custom_sales_rate_includes_vat:1,
+  custom_sales_net_rate:100,custom_sales_gross_rate:105});
+ for (const [selling,purchase] of [[0,0],[150,80]]) {
+  Object.assign(row,{__islocal:0,__retail_manual_selling_price:false,conversion_factor:12,
+   uom:'Box',selling_rate:selling,selling_net_rate:selling,selling_gross_rate:selling,
+   purchase_rate:purchase,purchase_net_rate:purchase,purchase_gross_rate:purchase});
+  frappe.boot.retail_packing_price_settings.auto_calculate_packing_purchase_price=true;
+  writes=0;
+  await handlers[cdt].custom_retail_packing_detail_add(frm,cdt,'ROW');
+  await handlers.Item.custom_sales_rate_entry(frm);
+  await handlers.Item.custom_purchase_rate_entry(frm);
+  await handlers[cdt].conversion_factor(frm,cdt,'ROW');
+  assert.equal(row.selling_rate,selling);
+  assert.equal(row.purchase_rate,purchase);
+ }
+ // A newly added row still receives enabled defaults.
+ Object.assign(row,{__islocal:1,selling_rate:0,selling_net_rate:0,selling_gross_rate:0});
+ writes=0;
+ await handlers[cdt].custom_retail_packing_detail_add(frm,cdt,'ROW');
+ assert.equal(row.selling_net_rate,1200);
+ assert.equal(row.selling_gross_rate,1260);
  console.log('PASS: purchase/selling entry, inclusive, exclusive, zero-rated template, and event reentry');
 })().catch(e => {console.error(e); process.exitCode = 1;});

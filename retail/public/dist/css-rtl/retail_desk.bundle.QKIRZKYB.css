@@ -1,4 +1,4 @@
-/* ../../../../../tmp/tmp-2214-j69OVy3DMIdM/retail/retail/public/retail_desk.bundle.css */
+/* ../../../../../tmp/tmp-2222-DaFz3wKeCjtz/retail/retail/public/retail_desk.bundle.css */
 .retail-scrollable-grid .form-grid-container {
   overflow-x: auto !important;
   overflow-y: hidden !important;
@@ -2019,4 +2019,28 @@ body {
     max-width: 100%;
   }
 }
-/*# sourceMappingURL=retail_desk.bundle.OLU4XMGD.css.map */
+.btn.retail-generate-barcode {
+  background-color: #eff5ff;
+  border: 1px solid #cfe0ff;
+  border-radius: 4px;
+  color: #2563eb;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  padding: 3px 8px;
+  box-shadow: none;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.btn.retail-generate-barcode:hover,
+.btn.retail-generate-barcode:focus-visible {
+  background-color: #e3edff;
+  border-color: #aac8ff;
+  color: #1d4ed8;
+}
+.clearfix > .retail-generate-barcode,
+.grid-field > .retail-generate-barcode {
+  margin-inline-start: 8px;
+  margin-bottom: 4px;
+}
+/*# sourceMappingURL=retail_desk.bundle.QKIRZKYB.css.map */

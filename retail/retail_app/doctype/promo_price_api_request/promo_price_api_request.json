@@ -1,0 +1,17 @@
+{
+ "doctype": "DocType",
+ "name": "Promo Price API Request",
+ "module": "Retail-app",
+ "autoname": "prompt",
+ "engine": "InnoDB",
+ "field_order": ["user", "promo_price", "request_digest", "response_json"],
+ "fields": [
+  {"fieldname": "user", "fieldtype": "Link", "options": "User", "label": "User", "reqd": 1},
+  {"fieldname": "promo_price", "fieldtype": "Data", "label": "Promo Price", "reqd": 1},
+  {"fieldname": "request_digest", "fieldtype": "Data", "label": "Request Digest", "reqd": 1},
+  {"fieldname": "response_json", "fieldtype": "Long Text", "label": "Response JSON", "reqd": 1}
+ ],
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

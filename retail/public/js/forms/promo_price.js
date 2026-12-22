@@ -6,7 +6,27 @@
 	const PROMO_FIELDS = ["promo_price", "promo_price_including_tax", "discount_percent", "discount_amount"];
 	const DEFAULT_PRICE_LIST = "Standard Selling";
 
+	frappe.router.on("change", () => {
+		const route = frappe.get_route();
+		$(".promo-save-status").each(function () {
+			if (route[0] !== "Form" || route[1] !== "Promo Price"
+				|| route[2] !== this.dataset.promoDocument) this.remove();
+		});
+		if (!document.querySelector(".promo-save-status")) {
+			document.body.classList.remove("retail-promo-saving");
+		}
+	});
+
 	frappe.ui.form.on("Promo Price", {
+		on_hide(frm) {
+			// Hide feedback on navigation without unlocking a real pending save.
+			frm._promo_save_state?.hideFeedback();
+		},
+		before_save(frm) {
+			// Native mandatory validation can return without settling save().
+			// Use its validation failure path so our save indicator is cleaned up.
+			if (!frappe.ui.form.check_mandatory(frm)) frappe.validated = false;
+		},
 		promotion_scope(frm) {
 			applyScope(frm, true);
 		},
@@ -104,25 +124,48 @@
 		const nativeSave = frm.save;
 		frm.save = function (...args) {
 			if (frm._promo_save_promise) return frm._promo_save_promise;
+			if ((!args[0] || args[0] === "Save") && !frm.is_new() && !frm.is_dirty()) {
+				// Native Save does not settle its promise when there is no request.
+				frappe.show_alert({ message: __("No changes in document"), indicator: "orange" });
+				return Promise.resolve();
+			}
 			const status = $('<div class="promo-save-status" role="status" aria-live="polite"><i class="fa fa-spinner fa-spin" aria-hidden="true"></i><span></span></div>');
 			status.find('span').text(__("Saving…"));
-			status.appendTo(document.body);
+			status.attr("data-promo-document", frm.doc.name);
+			// A hidden form must never leave feedback visible on another page.
+			status.appendTo(frm.wrapper);
 			document.body.classList.add("retail-promo-saving");
 			$(frm.wrapper).attr("aria-busy", "true");
-			const cleanup = () => {
+			const state = {};
+			frm._promo_save_state = state;
+			state.hideFeedback = () => {
 				status.remove();
-				document.body.classList.remove("retail-promo-saving");
+				if (!document.querySelector(".promo-save-status")) {
+					document.body.classList.remove("retail-promo-saving");
+				}
 				$(frm.wrapper).removeAttr("aria-busy");
+			};
+			const cleanup = () => {
+				if (frm._promo_save_state !== state) return;
+				state.hideFeedback();
+				frm._promo_save_state = null;
 				frm._promo_save_promise = null;
 			};
 			try {
+				const onSaved = args[1];
+				args[1] = function (...response) {
+					cleanup();
+					return onSaved?.apply(this, response);
+				};
 				const onError = args[3];
 				args[3] = function (...errors) {
 					cleanup();
 					return onError?.apply(this, errors);
 				};
-				frm._promo_save_promise = Promise.resolve(nativeSave.apply(this, args)).finally(cleanup);
-				return frm._promo_save_promise;
+				const promise = Promise.resolve(nativeSave.apply(this, args)).finally(cleanup);
+				// Validation can call cleanup synchronously before save() returns.
+				if (frm._promo_save_state === state) frm._promo_save_promise = promise;
+				return promise;
 			} catch (error) {
 				cleanup();
 				throw error;
@@ -632,6 +675,14 @@
 				purchase_price: "Purchase Excl. VAT", vat_rate: "VAT Rate", current_price: "Selling Excl. VAT",
 				promo_price: "Promo Excl. VAT", gross_margin: "Gross Margin"})) {
 				const cell = $('<div></div>').appendTo(info);
+				if (field === "promo_price") {
+					const df = frm.fields_dict.products.grid.get_docfield(field);
+					entry.controls[field] = frappe.ui.form.make_control({parent: cell, render_input: true,
+						df: {...df, label: __(label), hidden: 0, description: "",
+							read_only_depends_on: null, depends_on: null,
+							onchange: () => (entry.change = changeEntry(frm, field))}});
+					continue;
+				}
 				$('<div class="promo-entry-info-label"></div>').text(__(label)).appendTo(cell);
 				entry.info[field] = $('<div class="promo-entry-info-value"></div>').text("—").appendTo(cell);
 			}
@@ -678,7 +729,7 @@
 					|| (field === "discount_percent" && (fixed || selected === "Amount"))
 					|| (field === "discount_amount" && (fixed || selected === "Percent"));
 				control.refresh();
-				control.value = (field === "promo_price_including_tax"
+				control.value = (field.startsWith("promo_price")
 					? promoDisplayPrice(entry.data, field) : entry.data[field]) ?? "";
 				control.set_input(control.value);
 				// Programmatically loaded Link values are already resolved; blur need not validate them again.
@@ -792,6 +843,32 @@
 // Priority ranks used by sales invoice and delivery note promotions.
 frappe.ui.form.on("Promo Price", {
     refresh(frm) {
-        frm.set_df_property("priority", "description", __("For Sales Invoice and Delivery Note: 1 is highest priority; lower numbers win."));
+        if (!document.getElementById("promo-header-layout")) {
+            $("<style id='promo-header-layout'>").text(`
+                @media (min-width: 768px) {
+                    .promo-header-section > .section-body {
+                        display: grid;
+                        grid-template-columns: 33.333333% minmax(0, 1fr) minmax(0, 1fr) 100px;
+                    }
+                    .promo-header-section > .section-body > .form-column {
+                        width: auto !important; max-width: none; min-width: 0;
+                    }
+                }
+            `).appendTo(document.head);
+        }
+        frm.fields_dict.description.$wrapper.closest(".form-section").addClass("promo-header-section");
+        ["promotion_scope", "priority"].forEach(fieldname => {
+            const field = frm.fields_dict[fieldname];
+            field.$input?.css("width", "100%");
+            field.$wrapper.css("width", "100%");
+        });
+        // Keep the status checkbox at the right edge beside Description.
+        const disabled = frm.fields_dict.disabled?.$wrapper;
+        disabled?.closest(".form-column").css({
+            display: "flex", "flex-direction": "column",
+            "justify-content": "flex-start", "align-items": "flex-end",
+            "padding-top": "30px",
+        });
+        frm.set_df_property("priority", "description", __("1 is highest priority; lower numbers win."));
     },
 });
