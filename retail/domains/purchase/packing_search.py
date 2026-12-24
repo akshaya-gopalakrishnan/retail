@@ -12,6 +12,27 @@ SEARCH_BATCH_SIZE = 200
 
 
 @frappe.whitelist()
+def stock_quantities(item_codes, warehouse):
+	"""Fresh physical balances for one search page, in stock UOM (not reserved stock)."""
+	frappe.has_permission("Sales Invoice", "read", throw=True)
+	frappe.has_permission("Item", "read", throw=True)
+	frappe.has_permission("Warehouse", "read", doc=warehouse, throw=True)
+	codes = frappe.parse_json(item_codes) if isinstance(item_codes, str) else item_codes
+	if not isinstance(codes, list) or len(codes) > 50 or not all(isinstance(code, str) for code in codes):
+		frappe.throw("A maximum of 50 item codes is allowed")
+	# get_list enforces Item user permissions; never expose inaccessible balances.
+	items = frappe.get_list("Item", filters={"name": ["in", codes]},
+		fields=["name", "is_stock_item"], limit_page_length=50) if codes else []
+	stock_codes = [item.name for item in items if item.is_stock_item]
+	balances = {item.name: (0 if item.is_stock_item else None) for item in items}
+	if stock_codes:
+		for row in frappe.db.get_all("Bin", filters={"warehouse": warehouse, "item_code": ["in", stock_codes]},
+			fields=["item_code", "actual_qty"]):
+			balances[row.item_code] = row.actual_qty
+	return balances
+
+
+@frappe.whitelist()
 def search(txt="", start=0, filters=None, query=None, reference_doctype=None, page_length=20,
            transaction_type="buying"):
 	frappe.has_permission("Item", "read", throw=True)

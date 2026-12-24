@@ -1,0 +1,156 @@
+{
+  "source": "retained private native fixture",
+  "report_enabled": false,
+  "concurrent_financial_writes_tested": false,
+  "large_dataset_tested": false,
+  "native_company_modified": false,
+  "months": [
+    {
+      "month": "2026-01",
+      "total": 0,
+      "submitted_count": 0,
+      "returns": 0.0,
+      "seconds": 0.20580513599998085,
+      "source_sum_exact": true
+    },
+    {
+      "month": "2026-02",
+      "total": 0,
+      "submitted_count": 0,
+      "returns": 0.0,
+      "seconds": 0.0038965060011832975,
+      "source_sum_exact": true
+    },
+    {
+      "month": "2026-03",
+      "total": 0,
+      "submitted_count": 0,
+      "returns": 0.0,
+      "seconds": 0.0036685619998024777,
+      "source_sum_exact": true
+    },
+    {
+      "month": "2026-04",
+      "total": 0,
+      "submitted_count": 0,
+      "returns": 0.0,
+      "seconds": 0.004027517999929842,
+      "source_sum_exact": true
+    },
+    {
+      "month": "2026-05",
+      "total": 9900000.0,
+      "submitted_count": 99000,
+      "returns": 0.0,
+      "seconds": 1.1859037049998733,
+      "source_sum_exact": true
+    },
+    {
+      "month": "2026-06",
+      "total": 100000.0,
+      "submitted_count": 1000,
+      "returns": 0.0,
+      "seconds": 0.009334544000012102,
+      "source_sum_exact": true
+    },
+    {
+      "month": "2026-07",
+      "total": 0,
+      "submitted_count": 0,
+      "returns": 0.0,
+      "seconds": 0.004513747999226325,
+      "source_sum_exact": true
+    },
+    {
+      "month": "2026-08",
+      "total": 0,
+      "submitted_count": 0,
+      "returns": 0.0,
+      "seconds": 0.0034640649992070394,
+      "source_sum_exact": true
+    },
+    {
+      "month": "2026-09",
+      "total": 0,
+      "submitted_count": 0,
+      "returns": 0.0,
+      "seconds": 0.005388823999965098,
+      "source_sum_exact": true
+    },
+    {
+      "month": "2026-10",
+      "total": 0,
+      "submitted_count": 0,
+      "returns": 0.0,
+      "seconds": 0.004810878999705892,
+      "source_sum_exact": true
+    },
+    {
+      "month": "2026-11",
+      "total": 0,
+      "submitted_count": 0,
+      "returns": 0.0,
+      "seconds": 0.0035583500011853175,
+      "source_sum_exact": true
+    },
+    {
+      "month": "2026-12",
+      "total": 88820.5,
+      "submitted_count": 2483,
+      "returns": 2.0,
+      "seconds": 0.02292893800040474,
+      "source_sum_exact": true
+    }
+  ],
+  "docstatus_inventory": [
+    {
+      "docstatus": 1,
+      "count": 102483
+    },
+    {
+      "docstatus": 2,
+      "count": 1
+    }
+  ],
+  "month_boundary_inventory": [
+    {
+      "posting_date": "2026-05-01",
+      "docstatus": 1,
+      "count": 99000,
+      "total": 9900000.0
+    },
+    {
+      "posting_date": "2026-06-01",
+      "docstatus": 1,
+      "count": 1000,
+      "total": 100000.0
+    }
+  ],
+  "restricted_users": [
+    {
+      "user": "perf-pos-a@example.invalid",
+      "allowed": true,
+      "visible_count": 2483,
+      "visible_invoice_sum_exact": true
+    },
+    {
+      "user": "perf-pos-b@example.invalid",
+      "allowed": true,
+      "visible_count": 2483,
+      "visible_invoice_sum_exact": true
+    }
+  ],
+  "guest_denied": true,
+  "native_company_before": 88800.5,
+  "native_company_after": 88800.5,
+  "snapshot_read_only": true,
+  "non_admin_user_data_available": true,
+  "row_restricted_visibility_demonstrated": false,
+  "large_dataset_rows": 102484,
+  "core_integrity": {
+    "unchanged": true,
+    "changes": [],
+    "repositories": 6,
+    "files": 10034
+  }
+}

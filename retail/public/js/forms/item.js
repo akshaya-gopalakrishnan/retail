@@ -60,6 +60,9 @@
 			}
 		},
 		refresh(frm) {
+			(frm.doc.custom_retail_packing_detail || []).forEach((row) => {
+				row.__retail_price_conversion_factor = flt(row.conversion_factor);
+			});
 			loadBarcodeSettings(frm, true).then(() => renderBarcodeButtons(frm));
 			setupPricingSummaryMetrics(frm);
 			setupSaveAndNew(frm);
@@ -100,10 +103,10 @@
 		custom_purchase_tax_template(frm) {
 			return refreshVatPrices(frm, "purchase").then(() => refreshPackingFromItemRates(frm, "purchase"));
 		},
-		custom_sales_rate_entry(frm) { return refreshVatPrices(frm, "sales").then(() => refreshPackingFromItemRates(frm, "selling", true)); },
-		custom_sales_rate_includes_vat(frm) { return refreshVatPrices(frm, "sales").then(() => refreshPackingFromItemRates(frm, "selling", true)); },
-		custom_purchase_rate_entry(frm) { return refreshVatPrices(frm, "purchase").then(() => refreshPackingFromItemRates(frm, "purchase")); },
-		custom_purchase_rate_includes_vat(frm) { return refreshVatPrices(frm, "purchase").then(() => refreshPackingFromItemRates(frm, "purchase")); },
+		custom_sales_rate_entry(frm) { return refreshManuallyChangedItemRate(frm, "selling"); },
+		custom_sales_rate_includes_vat(frm) { return refreshManuallyChangedItemRate(frm, "selling"); },
+		custom_purchase_rate_entry(frm) { return refreshManuallyChangedItemRate(frm, "purchase"); },
+		custom_purchase_rate_includes_vat(frm) { return refreshManuallyChangedItemRate(frm, "purchase"); },
 		custom_average_purchase_rate(frm) { refreshMargin(frm); },
 		custom_b2b(frm) { refreshMargin(frm); },
 		is_scale_item(frm) { return setScaleItemDefaults(frm); },
@@ -544,11 +547,40 @@
 			return setPackingIdentity(frm, cdt, cdn);
 		},
 		conversion_factor(frm, cdt, cdn) {
+			const row = locals[cdt]?.[cdn];
+			const priceUpdate = row && !row.__islocal
+				? scaleSavedPackingPrices(cdt, cdn) : Promise.resolve();
 			return setPackingIdentity(frm, cdt, cdn)
+				.then(() => priceUpdate)
 				.then(() => setPackingRowFromItemRates(frm, cdt, cdn, undefined, true))
-				.then(() => refreshPackingVatRow(frm, cdt, cdn));
+				.then(() => row && !row.__islocal ? null : refreshPackingVatRow(frm, cdt, cdn));
 		},
 	});
+
+	function scaleSavedPackingPrices(cdt, cdn) {
+		const row = locals[cdt][cdn];
+		const oldFactor = flt(row.__retail_price_conversion_factor);
+		const newFactor = flt(row.conversion_factor);
+		// Advance even for invalid factors or disabled settings; never reuse a stale ratio.
+		row.__retail_price_conversion_factor = newFactor;
+		if (oldFactor <= 0 || newFactor <= 0 || oldFactor === newFactor) return Promise.resolve();
+		const updates = {};
+		["purchase", "selling"].forEach((side) => {
+			if (frappe.boot?.retail_packing_price_settings?.[`auto_calculate_packing_${side}_price`] === false) return;
+			const fields = packingVatFields[side];
+			const entered = flt(flt(row[fields.entry]) * newFactor / oldFactor, 2);
+			const rate = flt(row[fields.rate]);
+			const inclusive = row[fields.mode] === "Including VAT";
+			const net = inclusive ? entered / (1 + rate / 100) : entered;
+			const gross = inclusive ? entered : net * (1 + rate / 100);
+			Object.assign(updates, {
+				[fields.entry]: entered, [fields.net]: flt(net, 2),
+				[fields.gross]: flt(gross, 2), [fields.vat]: flt(gross - net, 2),
+			});
+		});
+		return setPackingValuesWithoutReentry(row, cdt, cdn, updates)
+			.then(() => setPackingMargin(cdt, cdn));
+	}
 
 	function setPackingIdentity(frm, cdt, cdn) {
 		const row = locals[cdt][cdn];
@@ -746,6 +778,9 @@
 	function refreshPackingVatRow(frm, cdt, cdn, direction, sourceField) {
 		const row = locals[cdt]?.[cdn];
 		if (!row) return Promise.resolve();
+		if (row.__retail_price_conversion_factor === undefined) {
+			row.__retail_price_conversion_factor = flt(row.conversion_factor);
+		}
 
 		const sides = direction ? [direction] : ["purchase", "selling"];
 		return Promise.all(sides.map((side) => calculatePackingVatSide(frm, cdt, cdn, side, sourceField)))
@@ -801,19 +836,27 @@
 		});
 	}
 
-	function refreshPackingFromItemRates(frm, direction, overwriteSelling = false) {
+	function refreshManuallyChangedItemRate(frm, side) {
+		// Loading prices or deriving a unit rate from a packing is not a manual master edit.
+		const allowSaved = !frm._setting_fetched_item_prices
+			&& !(frm.doc.custom_retail_packing_detail || []).some(row => row.__retail_updating_item_rate);
+		return refreshVatPrices(frm, side === "selling" ? "sales" : "purchase")
+			.then(() => refreshPackingFromItemRates(frm, side, true, allowSaved));
+	}
+
+	function refreshPackingFromItemRates(frm, direction, overwriteSelling = false, allowSaved = false) {
 		if (!Array.isArray(frm.doc.custom_retail_packing_detail)) return Promise.resolve();
 		const work = [];
 		(frm.doc.custom_retail_packing_detail || []).forEach((row) => {
-			work.push(setPackingRowFromItemRates(frm, row.doctype, row.name, direction, overwriteSelling));
+			work.push(setPackingRowFromItemRates(frm, row.doctype, row.name, direction, overwriteSelling, allowSaved));
 		});
 		return Promise.all(work).then(() => refreshPackingVatRows(frm, direction));
 	}
 
-	function setPackingRowFromItemRates(frm, cdt, cdn, direction, overwriteSelling = false) {
+	function setPackingRowFromItemRates(frm, cdt, cdn, direction, overwriteSelling = false, allowSaved = false) {
 		const row = locals[cdt]?.[cdn];
-		// Derive prices only for unsaved packing rows, never existing master prices.
-		if (!row || !row.__islocal || row.__retail_syncing_from_item) return Promise.resolve();
+		// Saved rows only follow explicit edits of the maintained unit price.
+		if (!row || (!row.__islocal && !allowSaved) || row.__retail_syncing_from_item) return Promise.resolve();
 
 		const sides = direction ? [direction] : ["purchase", "selling"];
 		const updates = {};
@@ -829,7 +872,7 @@
 			// A newly seeded unit price still needs scaling; it is not a pack override.
 			if (side === "selling" && !overwriteSelling && !unscaledNewRow
 				&& (flt(row[fields.entry]) || row.__retail_manual_selling_price)) return;
-			const mode = getDefaultPackingVatMode(frm, side);
+			const mode = (!row.__islocal && row[fields.mode]) || getDefaultPackingVatMode(frm, side);
 			const net = state.net * factor;
 			const gross = state.gross * factor;
 			updates[fields.mode] = mode;

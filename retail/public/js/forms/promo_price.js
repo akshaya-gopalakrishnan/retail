@@ -629,7 +629,7 @@
 	function prepareItemEntry(frm) {
 		if (!frm._promo_entry) {
 			const wrapper = $('<div class="promo-item-entry"></div>').insertBefore(frm.fields_dict.products.$wrapper);
-			$('<div class="promo-entry-heading"></div>').text(__("Items & Promo Prices")).appendTo(wrapper);
+			const heading = $('<div class="promo-entry-heading"></div>').text(__("Items & Promo Prices")).appendTo(wrapper);
 			if (!document.getElementById("promo-entry-layout-style")) {
 				$('<style id="promo-entry-layout-style">' + `
 				.promo-item-entry{width:100%;margin-bottom:16px;border:2px solid #aebbc9;border-radius:9px;background:#fff;color:#163653;container-type:inline-size;overflow:visible}
@@ -652,6 +652,37 @@
 				` + '</style>').appendTo(document.head);
 			}
 			const entry = frm._promo_entry = {wrapper, controls: {}, info: {}, data: {}, version: 0, detailFields: []};
+			entry.clearButton = $('<button type="button" class="btn btn-link btn-xs promo-entry-clear"></button>').text("× " + __("Clear"))
+				.css("float", "right").appendTo(heading).on("click", () => clearEntry(frm));
+			entry.editButton = $('<button type="button" class="btn btn-default btn-xs promo-entry-edit"></button>').text(__("Edit Existing Item"))
+				.css({float: "right", "margin-right": "12px"}).appendTo(heading).on("click", () => {
+					const rows = (frm.doc.products || []).filter(row => row.item);
+					if (!rows.length) return frappe.msgprint(__("No matching items"));
+					const dialog = new frappe.ui.Dialog({title: __("Edit Existing Item"), fields: [
+						{fieldname: "search", fieldtype: "Data", label: __("Search items")},
+						{fieldname: "items", fieldtype: "HTML"}
+					]});
+					const filter = () => {
+						const list = dialog.fields_dict.items.$wrapper.empty();
+						const query = String(dialog.get_value("search") || "").toLocaleLowerCase();
+						for (const row of rows.filter(row => [row.idx, row.item, row.item_name, row.barcode, row.uom]
+							.some(value => String(value || "").toLocaleLowerCase().includes(query)))) {
+							$('<button type="button" class="btn btn-link btn-block text-left"></button>')
+								.text(`${row.idx}. ${row.item_name || row.item} (${row.uom || ""})`).appendTo(list).on("click", () => {
+									clearEntry(frm, false);
+									entry.editing = row.name;
+									entry.data = {...row};
+									for (const key of ["name", "doctype", "parent", "parenttype", "parentfield", "idx", "__islocal", "owner", "creation", "modified", "modified_by"]) delete entry.data[key];
+									entry.unit = row._promo_unit_current_price ?? (flt(row.current_price) / (flt(row.qty) || 1));
+									entry.unitIncl = row._promo_unit_current_price_including_tax ?? (flt(row.current_price_including_tax) / (flt(row.qty) || 1));
+									entry.button.attr({"aria-label": __("Update Item"), title: __("Update Item (Alt+Enter)")});
+									renderEntry(entry); dialog.hide(); entry.controls.qty.set_focus();
+								});
+						}
+					};
+					dialog.fields_dict.search.$input.on("input", filter);
+					dialog.show(); filter();
+				});
 			const labels = {item: "Item / Barcode", qty: "Qty", uom: "UOM",
 				current_price_including_tax: "Selling (Incl. VAT)", discount_percent: "Disc. %",
 				discount_amount: "Disc. Amount", promo_price_including_tax: "Promo (Incl. VAT)", max_qty: "Max. Qty / Sale"};
@@ -792,6 +823,18 @@
 		if (field === "promo_price_including_tax") row.promo_price = flt(row.promo_price_including_tax / (1 + flt(row.vat_rate) / 100), 2);
 	}
 
+	function clearEntry(frm, focus = true) {
+		const entry = frm._promo_entry;
+		++entry.version;
+		entry.data = {};
+		entry.editing = null;
+		entry.unit = entry.unitIncl = 0;
+		entry.loading = false;
+		entry.button.prop("disabled", false).attr({"aria-label": __("Add Item"), title: __("Add Item (Alt+Enter)")});
+		renderEntry(entry);
+		if (focus) entry.controls.item.set_focus();
+	}
+
 	function commitEntry(frm) {
 		const entry = frm._promo_entry;
 		if (entry.loading || frm._promo_save_promise || frappe.ui.form.is_saving || !entry.data.item || !frm.perm?.[0]?.write) return;
@@ -799,15 +842,15 @@
 		if (flt(data.qty) <= 0) return frappe.msgprint(__("Qty must be greater than zero."));
 		if (flt(data.discount_percent) < 0 || flt(data.discount_percent) > 100) return frappe.msgprint(__("Discount % must be between 0 and 100."));
 		const empty = (frm.doc.products || []).find(row => !row.item && !row.item_group && !row.brand);
-		const row = empty ? Object.assign(empty, data) : frm.add_child("products", {...data});
+		const existing = entry.editing && (frm.doc.products || []).find(row => row.name === entry.editing);
+		if (entry.editing && !existing) return frappe.msgprint(__("This item was removed. Clear the panel and select another item."));
+		const row = existing ? Object.assign(existing, data) : empty ? Object.assign(empty, data) : frm.add_child("products", {...data});
 		row._promo_unit_current_price = entry.unit;
 		row._promo_unit_current_price_including_tax = entry.unitIncl;
 		frm.dirty();
 		frm.refresh_field("products");
 		lockPromoMethodFields(frm, row.doctype, row.name);
-		entry.data = {};
-		entry.unit = entry.unitIncl = 0;
-		renderEntry(entry);
+		clearEntry(frm, false);
 		frm.fields_dict.scan_barcode?.$input?.trigger("focus");
 	}
 

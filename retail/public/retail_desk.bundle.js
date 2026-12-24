@@ -50,3 +50,5 @@ import "./js/forms/restaurant_table.js";
 
 import "./js/forms/whole_bill_promotions.js";
 import "./js/forms/address_line_growth.js";
+
+import "./js/forms/expense_dialog.js";

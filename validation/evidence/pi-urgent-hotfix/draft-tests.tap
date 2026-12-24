@@ -1,0 +1,30 @@
+TAP version 13
+# Subtest: PI dirty bursts persist the latest full document once without temporary fields
+ok 1 - PI dirty bursts persist the latest full document once without temporary fields
+  ---
+  duration_ms: 2.018578
+  ...
+# Subtest: page lifecycle emergency flush remains immediate and includes newest values
+ok 2 - page lifecycle emergency flush remains immediate and includes newest values
+  ---
+  duration_ms: 0.594077
+  ...
+# Subtest: discarded and successfully saved invoices cannot be resurrected by pending callback
+ok 3 - discarded and successfully saved invoices cannot be resurrected by pending callback
+  ---
+  duration_ms: 1.56544
+  ...
+# Subtest: other document types retain synchronous emergency persistence
+ok 4 - other document types retain synchronous emergency persistence
+  ---
+  duration_ms: 0.678076
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 4
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 13.560972

@@ -873,13 +873,23 @@
 		}
 		return pending.get(key);
 	};
-	window.retail.transaction_items.flushVatTaxRows = async frm => {
+	// The panel may reuse its server-validated tax structure for this commit only.
+	window.retail.transaction_items.preparePanelVat = (frm, setup) =>
+		setup && !setup.vat_disabled && Array.isArray(setup.tax_rows) && setup.item_tax_rates
+			? {key: vatTaxStructureKey(frm), setup} : null;
+	window.retail.transaction_items.flushVatTaxRows = async (frm, prepared) => {
 		while (frm.__retail_syncing_vat_tax_rows || frm.__retail_running_erpnext_totals) {
 			await new Promise(resolve => setTimeout(resolve, 16));
 		}
 		clearTimeout(frm.__retail_vat_tax_rows_timer);
 		frm.__retail_vat_tax_rows_generation = (frm.__retail_vat_tax_rows_generation || 0) + 1;
-		await syncVatTaxRows(frm, true);
+		if (frm.__retail_active_pi_panel && ["Purchase Invoice", "Purchase Receipt", "Purchase Order"].includes(frm.doc.doctype) &&
+			!frm.doc.custom_trading_vat_disabled && vatTaxStructureKey(frm) === frm.__retail_vat_tax_key) {
+			// Quantity/rate edits change totals, not the already validated tax structure.
+			await runErpnextTotals(frm);
+			return;
+		}
+		await syncVatTaxRows(frm, true, prepared);
 	};
 
 	function queueVatTaxRowsSync(frm) {
@@ -895,7 +905,7 @@
 				// intermediate VAT calls otherwise extend every after_ajax barrier.
 				await frappe.after_ajax();
 				if (generation !== frm.__retail_vat_tax_rows_generation) return;
-				if (frm.__retail_purchase_action?.active || frm.__quick_receipt?.pending) {
+				if (frm.__retail_active_pi_panel || frm.__retail_purchase_action?.active || frm.__quick_receipt?.pending) {
 					queueVatTaxRowsSync(frm);
 					return;
 				}
@@ -925,7 +935,7 @@
 			doc.custom_trading_vat_disabled ? 1 : 0, items].join("\u0001");
 	}
 
-	async function syncVatTaxRows(frm, force) {
+	async function syncVatTaxRows(frm, force, prepared) {
 		if (isCompletedPos(frm)) return;
 		if (!canSyncVatTaxRows(frm) || frm.__retail_syncing_vat_tax_rows) return;
 		const key = vatTaxStructureKey(frm);
@@ -933,7 +943,7 @@
 
 		frm.__retail_syncing_vat_tax_rows = true;
 		try {
-			const response = await frappe.call({
+			const response = prepared?.key === key ? {message: prepared.setup} : await frappe.call({
 				method: "retail.domains.transactions.vat.get_transaction_vat_tax_rows",
 				args: {
 					doc: frm.doc,

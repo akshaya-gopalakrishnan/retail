@@ -1,0 +1,106 @@
+{
+ "doctype": "DocType",
+ "name": "Retail Expense Item",
+ "module": "Retail-app",
+ "engine": "InnoDB",
+ "field_order": [
+  "expense_head",
+  "description",
+  "amount",
+  "tax_inclusive",
+  "tax_template",
+  "tax_rate",
+  "tax_account",
+  "net_amount",
+  "tax_amount",
+  "total",
+  "expense_account"
+ ],
+ "fields": [
+  {
+   "fieldname": "expense_head",
+   "label": "Expense Head",
+   "fieldtype": "Link",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 3,
+   "options": "Retail Expense Head"
+  },
+  {
+   "fieldname": "description",
+   "label": "Description",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "amount",
+   "label": "Amount",
+   "fieldtype": "Currency",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "tax_inclusive",
+   "label": "Includes VAT",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "tax_rate",
+   "label": "Tax %",
+   "fieldtype": "Percent",
+   "columns": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "tax_account",
+   "label": "Input Tax Account",
+   "fieldtype": "Link",
+   "options": "Account",
+   "read_only": 1,
+   "description": "Use an input tax code only for recoverable tax. Include nonrecoverable tax in the expense amount."
+  },
+  {
+   "fieldname": "net_amount",
+   "label": "Net Amount",
+   "fieldtype": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "tax_amount",
+   "label": "Tax",
+   "fieldtype": "Currency",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "total",
+   "label": "Total",
+   "fieldtype": "Currency",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "expense_account",
+   "label": "Expense Account",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Account"
+  },
+  {
+   "fieldname": "tax_template",
+   "label": "Tax Code",
+   "fieldtype": "Link",
+   "options": "Item Tax Template",
+   "in_list_view": 1,
+   "columns": 2
+  }
+ ],
+ "permissions": [],
+ "istable": 1,
+ "editable_grid": 1
+}

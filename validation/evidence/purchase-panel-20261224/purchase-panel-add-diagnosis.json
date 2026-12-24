@@ -1,0 +1,207 @@
+{
+  "results": [
+    {
+      "latency": 0,
+      "bundleDebug": null,
+      "operation": "add",
+      "ms": 180,
+      "error": "",
+      "status": "",
+      "rows": [
+        {
+          "qty": 0,
+          "rate": 0
+        }
+      ],
+      "requests": [
+        {
+          "url": "/api/method/retail.domains.purchase.line_fill.fill_line",
+          "ms": 160
+        }
+      ]
+    },
+    {
+      "latency": 0,
+      "bundleDebug": {
+        "vat": {
+          "tax_rows": [
+            {
+              "charge_type": "On Net Total",
+              "account_head": "VAT 5% - N",
+              "description": "Purchase Tax [VAT 5% - N]",
+              "category": "Total",
+              "add_deduct_tax": "Add",
+              "included_in_print_rate": 0,
+              "rate": 5,
+              "cost_center": null
+            }
+          ],
+          "item_tax_rates": {
+            "new-purchase-invoice-item-zagsqsxkjw": "{\n \"VAT 5% - N\": 5.0\n}"
+          }
+        },
+        "rows": true
+      },
+      "operation": "apply",
+      "ms": 129,
+      "error": "",
+      "status": "",
+      "rows": [
+        {
+          "item": "I-98",
+          "qty": 1,
+          "rate": 10
+        }
+      ],
+      "requests": []
+    },
+    {
+      "latency": 0,
+      "bundleDebug": {
+        "vat": {
+          "tax_rows": [
+            {
+              "charge_type": "On Net Total",
+              "account_head": "VAT 5% - N",
+              "description": "Purchase Tax [VAT 5% - N]",
+              "category": "Total",
+              "add_deduct_tax": "Add",
+              "included_in_print_rate": 0,
+              "rate": 5,
+              "cost_center": null
+            }
+          ],
+          "item_tax_rates": {
+            "new-purchase-invoice-item-zagsqsxkjw": "{\n \"VAT 5% - N\": 5.0\n}"
+          }
+        },
+        "rows": true
+      },
+      "operation": "edit",
+      "ms": 128,
+      "error": "",
+      "status": "",
+      "rows": [
+        {
+          "item": "I-98",
+          "qty": 2,
+          "rate": 10
+        }
+      ],
+      "requests": []
+    },
+    {
+      "latency": 150,
+      "bundleDebug": {
+        "vat": {
+          "tax_rows": [
+            {
+              "charge_type": "On Net Total",
+              "account_head": "VAT 5% - N",
+              "description": "Purchase Tax [VAT 5% - N]",
+              "category": "Total",
+              "add_deduct_tax": "Add",
+              "included_in_print_rate": 0,
+              "rate": 5,
+              "cost_center": null
+            }
+          ],
+          "item_tax_rates": {
+            "new-purchase-invoice-item-zagsqsxkjw": "{\n \"VAT 5% - N\": 5.0\n}"
+          }
+        },
+        "rows": true
+      },
+      "operation": "add",
+      "ms": 184,
+      "error": "",
+      "status": "",
+      "rows": [
+        {
+          "item": "I-98",
+          "qty": 2,
+          "rate": 10
+        }
+      ],
+      "requests": [
+        {
+          "url": "/api/method/retail.domains.purchase.line_fill.fill_line",
+          "ms": 156
+        }
+      ]
+    },
+    {
+      "latency": 150,
+      "bundleDebug": {
+        "vat": {
+          "tax_rows": [
+            {
+              "charge_type": "On Net Total",
+              "account_head": "VAT 5% - N",
+              "description": "Purchase Tax [VAT 5% - N]",
+              "category": "Total",
+              "add_deduct_tax": "Add",
+              "included_in_print_rate": 0,
+              "rate": 5,
+              "cost_center": null
+            }
+          ],
+          "item_tax_rates": {
+            "new-purchase-invoice-item-zagsqsxkjw": "{\n \"VAT 5% - N\": 5.0\n}",
+            "pi-panel-preview": "{\n \"VAT 5% - N\": 5.0\n}"
+          }
+        },
+        "rows": true
+      },
+      "operation": "apply",
+      "ms": 72,
+      "error": "",
+      "status": "",
+      "rows": [
+        {
+          "item": "I-98",
+          "qty": 3,
+          "rate": 10
+        }
+      ],
+      "requests": []
+    },
+    {
+      "latency": 150,
+      "bundleDebug": {
+        "vat": {
+          "tax_rows": [
+            {
+              "charge_type": "On Net Total",
+              "account_head": "VAT 5% - N",
+              "description": "Purchase Tax [VAT 5% - N]",
+              "category": "Total",
+              "add_deduct_tax": "Add",
+              "included_in_print_rate": 0,
+              "rate": 5,
+              "cost_center": null
+            }
+          ],
+          "item_tax_rates": {
+            "new-purchase-invoice-item-zagsqsxkjw": "{\n \"VAT 5% - N\": 5.0\n}",
+            "pi-panel-preview": "{\n \"VAT 5% - N\": 5.0\n}"
+          }
+        },
+        "rows": true
+      },
+      "operation": "edit",
+      "ms": 109,
+      "error": "",
+      "status": "",
+      "rows": [
+        {
+          "item": "I-98",
+          "qty": 2,
+          "rate": 10
+        }
+      ],
+      "requests": []
+    }
+  ],
+  "errors": []
+}

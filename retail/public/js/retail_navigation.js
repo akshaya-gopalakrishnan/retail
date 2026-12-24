@@ -151,6 +151,7 @@
         'payments': { icon: 'fa fa-money', cls: 'color-accounts' },
         'taxes': { icon: 'fa fa-percent', cls: 'color-accounts' },
         'journal entries': { icon: 'fa fa-book', cls: 'color-accounts' },
+        'expenses': { icon: 'fa fa-file-text-o', cls: 'color-accounts' },
         'accounts receivable': { icon: 'fa fa-arrow-circle-down', cls: 'color-accounts' },
         'accounts payable': { icon: 'fa fa-arrow-circle-up', cls: 'color-accounts' },
         'business profile': { icon: 'fa fa-building', cls: 'color-settings' },
@@ -361,6 +362,8 @@
         'Payment Entry': 'Payments',
         'Sales Taxes and Charges Template': 'Taxes',
         'Journal Entry': 'Journal Entries',
+        'Retail Expense Entry': 'Expenses',
+        'Retail Expense Head': 'Expense Heads',
         'Company': 'Business Profile',
         'User': 'User List',
         'Employee': 'Employee List',
@@ -485,6 +488,8 @@
         'Payments': 'Accounts',
         'Taxes': 'Accounts',
         'Journal Entries': 'Accounts',
+        'Expenses': 'Accounts',
+        'Expense Heads': 'Accounts',
         'Accounts Receivable': 'Accounts',
         'Accounts Payable': 'Accounts',
         'Business Profile': 'Settings',
@@ -691,6 +696,8 @@
         'Payments': 'Accounts',
         'Taxes': 'Accounts',
         'Journal Entries': 'Accounts',
+        'Expenses': 'Accounts',
+        'Expense Heads': 'Accounts',
         'Accounts Receivable': 'Accounts',
         'Accounts Payable': 'Accounts',
         'Reports': 'Accounts',
@@ -2562,7 +2569,12 @@
                 ? tabs.filter(tab => tab?.key && Array.isArray(tab.route) && (tab.updated_at || 0) >= cutoff)
                 : [];
             const seen = new Set();
-            return validTabs.filter(tab => {
+            return validTabs.map(tab => {
+                if (!['Retail Expense Entry', 'Retail Expense Head'].includes(tab.type)) return tab;
+                const label = tab.route[0] === 'List' ? __(tab.type)
+                    : tab.label === `New ${tab.type}` ? __('New {0}', [__(tab.type)]) : tab.label;
+                return { ...tab, label };
+            }).filter(tab => {
                 if (seen.has(tab.key)) return false;
                 seen.add(tab.key);
                 return true;
@@ -2597,14 +2609,15 @@
         const doc = view === 'Form' ? cur_frm?.doc : null;
         const routeParts = route.filter(part => typeof part !== 'object');
         const key = doc?.__islocal ? `Form/${doctype}/__new__` : routeParts.join('/');
+        const displayDoctype = ['Retail Expense Entry', 'Retail Expense Head'].includes(doctype) ? __(doctype) : doctype;
         const title = doc?.__islocal
-            ? `New ${doctype}`
+            ? `New ${displayDoctype}`
             : (doc?.title || doc?.supplier_name || doc?.customer_name || doc?.item_name || name || doctype);
 
         return {
             key,
             route: routeParts,
-            label: view === 'List' ? doctype : title,
+            label: view === 'List' ? displayDoctype : title,
             type: doctype,
             status: getCurrentWorkStatus(view, doc),
             updated_at: Date.now(),
@@ -3407,6 +3420,9 @@
             }
             if (vanDoctypes.has(entry.doctype)) {
                 entry = { ...entry, workspace: 'Van Sales' };
+            }
+            if (['Retail Expense Entry', 'Retail Expense Head'].includes(entry.doctype)) {
+                entry = { ...entry, workspace: 'Accounts' };
             }
             if (entry.doctype === 'Apps Log') {
                 entry = { ...entry, workspace: 'Settings' };

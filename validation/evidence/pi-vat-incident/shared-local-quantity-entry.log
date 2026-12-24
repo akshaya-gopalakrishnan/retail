@@ -1,0 +1,12 @@
+browser connected
+navigating
+purchase receipt loaded
+invoice loaded
+{ item: 'I-98' }
+{"dialogs":[]}
+{"typed":"5","preview":5,"qty":5,"rate":285.71,"stock_qty":50}
+{"typed":"5.5","preview":5.5,"qty":5.5,"rate":285.71,"stock_qty":55}
+{"typed":"0.5","preview":0.5,"qty":0.5,"rate":285.71,"stock_qty":5}
+{"typed":"500","preview":500,"qty":500,"rate":285.71,"stock_qty":5000}
+{"buffer":"AJB123","raw":"5.500","active":"qty","dialogs":[]}
+PASS: slow decimal typing, background sync, Enter, paste, Tab, stock conversion and repeated scan

@@ -1,0 +1,291 @@
+{
+  "company": "Performance Synthetic",
+  "pairs": [
+    {
+      "item_code": "I-12",
+      "warehouse": "PERF Warehouse 1 - PSYN",
+      "rows_checked": 102,
+      "complete": true,
+      "exceptions": [
+        {
+          "code": "sle_valuation_chain",
+          "name": "0d4491c2ca",
+          "expected": "49680.0",
+          "actual": "49685.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "f215bf310f",
+          "expected": "49675.0",
+          "actual": "49680.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "ebccc1f33d",
+          "expected": "49670.0",
+          "actual": "49675.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "5ad65e0a32",
+          "expected": "49665.0",
+          "actual": "49670.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "d6edf970e1",
+          "expected": "49660.0",
+          "actual": "49665.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "90f6e42fe6",
+          "expected": "49655.0",
+          "actual": "49660.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "cabbf96384",
+          "expected": "49650.0",
+          "actual": "49655.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "de48179528",
+          "expected": "49645.0",
+          "actual": "49650.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "68a5167e36",
+          "expected": "49640.0",
+          "actual": "49645.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "d284f38af2",
+          "expected": "49635.0",
+          "actual": "49640.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "46a5be78e3",
+          "expected": "49630.0",
+          "actual": "49635.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "40047f441e",
+          "expected": "49625.0",
+          "actual": "49630.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "a5b534246b",
+          "expected": "49620.0",
+          "actual": "49625.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "11112fc2f2",
+          "expected": "49615.0",
+          "actual": "49620.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "86a18cefd6",
+          "expected": "49610.0",
+          "actual": "49615.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "5ccbb3310c",
+          "expected": "49605.0",
+          "actual": "49610.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "a6519adaa3",
+          "expected": "49600.0",
+          "actual": "49605.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "e2f73c1d6d",
+          "expected": "49595.0",
+          "actual": "49600.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "9e6207e378",
+          "expected": "49590.0",
+          "actual": "49595.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "c68fc55905",
+          "expected": "49585.0",
+          "actual": "49595.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "0ed7538578",
+          "expected": "49580.0",
+          "actual": "49590.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "6a788df661",
+          "expected": "49575.0",
+          "actual": "49585.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "16b67d50b6",
+          "expected": "49570.0",
+          "actual": "49580.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "e95a66ec52",
+          "expected": "49565.0",
+          "actual": "49575.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "bb69850364",
+          "expected": "49560.0",
+          "actual": "49570.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "22c26549fa",
+          "expected": "49555.0",
+          "actual": "49565.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "c9be682ab4",
+          "expected": "49550.0",
+          "actual": "49560.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "7c879a3ba8",
+          "expected": "49545.0",
+          "actual": "49555.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "436c5dbeec",
+          "expected": "49540.0",
+          "actual": "49550.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "f0d64222d2",
+          "expected": "49535.0",
+          "actual": "49545.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "592ec46a39",
+          "expected": "49530.0",
+          "actual": "49540.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "9b1ff514b9",
+          "expected": "49525.0",
+          "actual": "49535.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "f9341ea347",
+          "expected": "49520.0",
+          "actual": "49530.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "e9f53bccb5",
+          "expected": "49515.0",
+          "actual": "49525.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "7f45a2a56c",
+          "expected": "49510.0",
+          "actual": "49520.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "d2df19aa9a",
+          "expected": "49505.0",
+          "actual": "49515.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "8bdb170740",
+          "expected": "49500.0",
+          "actual": "49510.0"
+        },
+        {
+          "code": "sle_valuation_chain",
+          "name": "56d48f96a2",
+          "expected": "49495.0",
+          "actual": "49510.0"
+        },
+        {
+          "code": "bin_sle_quantity",
+          "expected": "9899.0",
+          "actual": "9900.0"
+        }
+      ],
+      "consistent": false
+    }
+  ],
+  "pending_valuation": [],
+  "exceptions": [
+    {
+      "code": "company_wide_reconciliation_unproven"
+    },
+    {
+      "code": "financial_reporting_freshness_unproven"
+    },
+    {
+      "code": "capture_coordinate_unavailable"
+    }
+  ],
+  "reporting_ready": false,
+  "scope": "explicit_pairs",
+  "native_records_modified": false,
+  "posting_tests_authorized": false,
+  "capture_exceptions": [
+    {
+      "code": "stale_capture_coordinate"
+    },
+    {
+      "code": "financial_reporting_freshness_unproven"
+    }
+  ],
+  "source_coordinate_before": "0-4242-1654",
+  "source_coordinate_after": "0-4242-1654",
+  "capture_checkpoint": {
+    "id": 1,
+    "source_file": "source-bin.000005",
+    "source_pos": 49857189,
+    "gtid": "0-4242-1644",
+    "service_state": "Ready",
+    "applied_at": "2026-12-23 11:53:39.151874",
+    "error": null
+  },
+  "source_changed_during_observation": false,
+  "seconds": 0.14393762799954857,
+  "snapshot_transaction_read_only": true,
+  "core_integrity": {
+    "unchanged": true,
+    "changes": [],
+    "repositories": 6,
+    "files": 10034
+  }
+}

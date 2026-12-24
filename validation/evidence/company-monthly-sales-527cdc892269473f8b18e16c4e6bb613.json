@@ -1,0 +1,140 @@
+{
+  "source": "retained private native fixture",
+  "report_enabled": false,
+  "concurrent_financial_writes_tested": false,
+  "large_dataset_tested": false,
+  "native_company_modified": false,
+  "months": [
+    {
+      "month": "2026-01",
+      "total": 0,
+      "submitted_count": 0,
+      "returns": 0.0,
+      "seconds": 0.5929769269987446,
+      "source_sum_exact": true
+    },
+    {
+      "month": "2026-02",
+      "total": 0,
+      "submitted_count": 0,
+      "returns": 0.0,
+      "seconds": 0.011287618999631377,
+      "source_sum_exact": true
+    },
+    {
+      "month": "2026-03",
+      "total": 0,
+      "submitted_count": 0,
+      "returns": 0.0,
+      "seconds": 0.00873769700046978,
+      "source_sum_exact": true
+    },
+    {
+      "month": "2026-04",
+      "total": 0,
+      "submitted_count": 0,
+      "returns": 0.0,
+      "seconds": 0.010276430000885739,
+      "source_sum_exact": true
+    },
+    {
+      "month": "2026-05",
+      "total": 9900000.0,
+      "submitted_count": 99000,
+      "returns": 0.0,
+      "seconds": 2.8293251459999738,
+      "source_sum_exact": true
+    },
+    {
+      "month": "2026-06",
+      "total": 100000.0,
+      "submitted_count": 1000,
+      "returns": 0.0,
+      "seconds": 0.056645604001460015,
+      "source_sum_exact": true
+    },
+    {
+      "month": "2026-07",
+      "total": 0,
+      "submitted_count": 0,
+      "returns": 0.0,
+      "seconds": 0.004763470000398229,
+      "source_sum_exact": true
+    },
+    {
+      "month": "2026-08",
+      "total": 0,
+      "submitted_count": 0,
+      "returns": 0.0,
+      "seconds": 0.0037771350016555516,
+      "source_sum_exact": true
+    },
+    {
+      "month": "2026-09",
+      "total": 0,
+      "submitted_count": 0,
+      "returns": 0.0,
+      "seconds": 0.0035530050008674152,
+      "source_sum_exact": true
+    },
+    {
+      "month": "2026-10",
+      "total": 0,
+      "submitted_count": 0,
+      "returns": 0.0,
+      "seconds": 0.0036588259990821825,
+      "source_sum_exact": true
+    },
+    {
+      "month": "2026-11",
+      "total": 0,
+      "submitted_count": 0,
+      "returns": 0.0,
+      "seconds": 0.004237147000822006,
+      "source_sum_exact": true
+    },
+    {
+      "month": "2026-12",
+      "total": 88820.5,
+      "submitted_count": 2483,
+      "returns": 2.0,
+      "seconds": 0.016280051999274292,
+      "source_sum_exact": true
+    }
+  ],
+  "docstatus_inventory": [
+    {
+      "docstatus": 1,
+      "count": 102483
+    },
+    {
+      "docstatus": 2,
+      "count": 1
+    }
+  ],
+  "restricted_users": [
+    {
+      "user": "perf-pos-a@example.invalid",
+      "allowed": true,
+      "visible_count": 2483,
+      "visible_invoice_sum_exact": true
+    },
+    {
+      "user": "perf-pos-b@example.invalid",
+      "allowed": true,
+      "visible_count": 2483,
+      "visible_invoice_sum_exact": true
+    }
+  ],
+  "guest_denied": true,
+  "native_company_before": 88800.5,
+  "native_company_after": 88800.5,
+  "snapshot_read_only": true,
+  "restricted_user_data_available": true,
+  "core_integrity": {
+    "unchanged": true,
+    "changes": [],
+    "repositories": 6,
+    "files": 10034
+  }
+}

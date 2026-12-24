@@ -1,0 +1,34 @@
+{
+  "site": "retail-test.localhost",
+  "checks": [
+    {
+      "user": "Administrator",
+      "route": "bounded_van_lists",
+      "disabled": true
+    },
+    {
+      "user": "Administrator",
+      "route": "company_monthly_sales",
+      "disabled": true
+    },
+    {
+      "user": "Guest",
+      "route": "bounded_van_lists",
+      "disabled": true
+    },
+    {
+      "user": "Guest",
+      "route": "company_monthly_sales",
+      "disabled": true
+    }
+  ],
+  "report_registered": false,
+  "site_configuration_changed": false,
+  "native_records_modified": false,
+  "core_integrity": {
+    "unchanged": true,
+    "changes": [],
+    "repositories": 6,
+    "files": 10034
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "site": "retail-test.localhost",
+  "samples": [
+    {
+      "enabled": false,
+      "sync_ms": 18.300000000745058,
+      "render_ms": 60.59999999962747,
+      "option_reused": false
+    },
+    {
+      "enabled": true,
+      "sync_ms": 6.099999999627471,
+      "render_ms": 33.09999999962747,
+      "option_reused": true
+    },
+    {
+      "enabled": true,
+      "sync_ms": 8.5,
+      "render_ms": 33.399999998509884,
+      "option_reused": true
+    },
+    {
+      "enabled": false,
+      "sync_ms": 22.100000001490116,
+      "render_ms": 34.70000000111759,
+      "option_reused": false
+    },
+    {
+      "enabled": false,
+      "sync_ms": 14.300000000745058,
+      "render_ms": 33.5,
+      "option_reused": false
+    },
+    {
+      "enabled": true,
+      "sync_ms": 4.800000000745058,
+      "render_ms": 33.19999999925494,
+      "option_reused": true
+    },
+    {
+      "enabled": true,
+      "sync_ms": 3.900000000372529,
+      "render_ms": 33.90000000037253,
+      "option_reused": true
+    },
+    {
+      "enabled": false,
+      "sync_ms": 14.100000001490116,
+      "render_ms": 33.40000000037253,
+      "option_reused": false
+    }
+  ],
+  "errors": [],
+  "rows": 500,
+  "qualification": "Paired Retail panel sync component only; not item addition or native grid performance.",
+  "financial_documents_saved": false,
+  "harness_native_function_replacement": false
+}

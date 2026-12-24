@@ -1,0 +1,17 @@
+[
+  {
+    "file": "retail/public/js/forms/purchase_invoice_item_panel.js",
+    "before": "51aa2c0f431a2955edad6b58815bcb3002823ee4370dfd472eeff1d6b3902138",
+    "after": "3ae5d641bae8a6a4b2ce8f8d557b755bf22e567bd7bbc13b36b5fd0d2a6e333b"
+  },
+  {
+    "file": "retail/public/js/forms/purchase_history.js",
+    "before": "6fed294c995a6d1c7d11c465f7c5e767a8b80131eb556c6acdbf7315dc7a66bf",
+    "after": "b952002ecc8397b4e4a66a6d5e1b6f8026755e5a817fb8d770f516515914e94b"
+  },
+  {
+    "file": "retail/public/js/forms/transaction_items.js",
+    "before": "c491062080f777b5f810a36fec3daaff5d17b3bea26efac65a0faee0e6a23e65",
+    "after": "958b6fdbc7a3dc7a2d0b5e3c606b7ea0c279555ea091af2cf346b21b9dd6c73f"
+  }
+]

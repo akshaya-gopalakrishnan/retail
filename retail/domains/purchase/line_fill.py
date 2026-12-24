@@ -26,6 +26,7 @@ ITEM_FIELDS = (
 	"purchase_uom",
 	"has_serial_no",
 	"has_batch_no",
+	"create_new_batch",
 	"disabled",
 	"is_purchase_item",
 )

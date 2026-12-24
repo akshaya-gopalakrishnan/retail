@@ -1,0 +1,252 @@
+--- a/retail/domains/purchase/line_fill.py
++++ b/retail/domains/purchase/line_fill.py
+@@ -26,6 +26,7 @@
+ 	"purchase_uom",
+ 	"has_serial_no",
+ 	"has_batch_no",
++	"create_new_batch",
+ 	"disabled",
+ 	"is_purchase_item",
+ )
+--- a/retail/public/js/forms/purchase_invoice_item_panel.js
++++ b/retail/public/js/forms/purchase_invoice_item_panel.js
+@@ -113,6 +113,7 @@
+ 					if (code && code !== this.row()?.item_code) this.run(() => this.add({item_code: code}));
+ 				}});
+ 			this.decorateInput(this.search, "search");
++			this.search.frm = frm;
+ 			window.retail.purchase_packing_search?.bind(this.search, choice => this.run(() => this.add(choice)), isSales(frm));
+ 			const barcodeLine = $('<div class="pi-entry-barcode-line"></div>').appendTo(searchCell);
+ 			this.barcode = $('<span class="pi-entry-barcode"></span>').appendTo(barcodeLine);
+@@ -268,6 +269,18 @@
+ 		lookup(request) {
+ 			if (!this.reads || !readMethods.has(request.method)) return null;
+ 			const args = request.args || {};
++			const prepared = this.preparedPurchase;
++			if (prepared && args.item_code === prepared.message.item_code) {
++				const message = prepared.message;
++				if (request.method.endsWith(".get_item_selling_vat_rate") && Object.hasOwn(message, "selling_vat_rate")) return Promise.resolve({message: message.selling_vat_rate});
++				if (request.method.endsWith(".get_standard_selling_rate") && args.uom === message.uom && Object.hasOwn(message, "selling_rate"))
++					return Promise.resolve({message: message.selling_rate});
++				if (request.method.endsWith(".get_transaction_item_vat_rate") && Object.hasOwn(message, "purchase_vat_rate") &&
++					args.child_doctype === this.frm.doc.doctype + " Item" && args.parent_doctype === this.frm.doc.doctype &&
++					(args.item_tax_template || "") === (message.details?.item_tax_template || "") &&
++					!this.frm.doc.custom_trading_vat_disabled)
++					return Promise.resolve({message: message.purchase_vat_rate});
++			}
+ 			const key = JSON.stringify([request.method, Object.keys(args).sort().filter(k => args[k] != null).map(k => [k, args[k]])]);
+ 			if (!this.reads.has(key)) this.reads.set(key, Promise.resolve(frappe.call(request)).catch(error => {this.reads.delete(key); throw error;}));
+ 			return this.reads.get(key);
+@@ -391,12 +404,15 @@
+ 			return true;
+ 		}
+ 
++		vatRowsSignature() {
++			return JSON.stringify((this.frm.doc.items || []).map(row => [row.name, row.item_code, row.item_tax_template]));
++		}
+ 		context() {
+ 			const doc = this.frm.doc;
+ 			return JSON.stringify([doc.company, doc.supplier, doc.customer, doc.quotation_to, doc.party_name, doc.delivery_date, doc.valid_till, doc.currency, doc.conversion_rate, doc.buying_price_list, doc.selling_price_list,
+ 				doc.is_pos, doc.pos_profile, doc.custom_van_warehouse, doc.custom_trading_vat_disabled,
+ 				doc.price_list_currency, doc.plc_conversion_rate, doc.set_warehouse, doc.posting_date, doc.update_stock,
+-				doc.transaction_type, doc.tax_category, doc.ignore_pricing_rule, doc.transaction_date, doc.schedule_date,
++				doc.transaction_type, doc.tax_category, doc.cost_center, doc.ignore_pricing_rule, doc.transaction_date, doc.schedule_date,
+ 				(doc.taxes || []).map(t => [t.account_head, t.rate, t.charge_type, t.category, t.included_in_print_rate])]);
+ 		}
+ 		clear() {
+@@ -440,7 +456,7 @@
+ 			if (this.frm.doc.doctype === "Sales Order") row.delivery_date = this.frm.doc.delivery_date || "";
+ 			row.custom_packing_detail = scan.packing_id || "";
+ 			this.serialItems.set(row.item_code, message.item || {});
+-			this.draft = {row, message, context, childName: empty?.name || "pi-panel-preview"};
++			this.draft = {row, message, context, vatRows: this.vatRowsSignature(), childName: empty?.name || "pi-panel-preview"};
+ 			this.name = null; this.dirtyFields.clear(); this.error = null;
+ 			this.frm.dirty(); this.sync(true);
+ 			this.focusQty();
+@@ -499,7 +515,7 @@
+ 			if (this.frm.doc.doctype === "Purchase Order") row.schedule_date = this.frm.doc.schedule_date || "";
+ 			if (this.frm.doc.doctype === "Sales Order") row.delivery_date = this.frm.doc.delivery_date || "";
+ 			row.custom_packing_detail = draft.row.custom_packing_detail;
+-			this.draft = {...draft, row, message, context};
++			this.draft = {...draft, row, message, context, vatRows: this.vatRowsSignature()};
+ 			this.updatePreview("qty", draft.row.qty);
+ 			for (const [name, value] of edits) {
+ 				if (isSales(this.frm) && ["rate", "custom_rate_including_vat", "amount", "custom_amount_including_vat", "discount_percentage", "discount_amount"].includes(name)) continue;
+@@ -533,30 +549,52 @@
+ 			this.validateSerials(draft.row, draft.message.item);
+ 			const preparedEdits = [...this.dirtyFields].map(name => [name, draft.row[name]]);
+ 			if (!this.dirtyFields.has("qty")) preparedEdits.push(["qty", qty]);
+-			const focusToken = this.frm.__retail_pi_panel_focus_token = (this.frm.__retail_pi_panel_focus_token || 0) + 1;
+-			this.frm.__retail_purchase_scan_active = true;
+-			setTimeout(() => { if (this.frm.__retail_pi_panel_focus_token === focusToken) this.frm.__retail_purchase_scan_active = false; }, 600);
+-			let row = draft.row.serial_no ? null : window.retail.purchaseLine.lineMatch(this.frm, draft.row);
+-			if (row && this.frm.doc.doctype === "Purchase Order" && row.schedule_date !== draft.row.schedule_date) row = null;
+-			if (row) {
+-				window.retail.purchaseLine.bump(this.frm, row, {...draft.message, qty});
+-				this.dirtyFields.delete("qty");
+-				const qtyEdit = preparedEdits.findIndex(([name]) => name === "qty");
+-				if (qtyEdit >= 0) preparedEdits.splice(qtyEdit, 1);
+-			} else {
+-				row = (this.frm.doc.items || []).find(item => !item.item_code) || this.frm.add_child("items");
+-				const message = {...draft.message, qty: 1};
+-				if (message.vat_tax?.item_tax_rates) message.vat_tax = {...message.vat_tax,
+-					item_tax_rates: {...message.vat_tax.item_tax_rates, [row.name]: message.vat_tax.item_tax_rates[draft.childName]}};
+-				window.retail.purchaseLine.applyPrepared(this.frm, row, message);
+-				if (this.frm.doc.doctype === "Purchase Order") await window.retail.purchaseLine.ready(row);
+-				row.custom_packing_detail = draft.row.custom_packing_detail;
+-				this.dirtyFields.add("qty");
+-			}
+-			this.draft = null; this.name = row.name;
+-			if (this.dirtyFields.has("qty")) this.controls.qty.set_input(qty);
+-			await this.applyEdits(false, preparedEdits);
+-			this.clear(); this.changed(); this.focusScan();
++			const reuseVat = draft.vatRows === this.vatRowsSignature() && draft.message.vat_tax && !draft.message.vat_tax.vat_disabled;
++			this.preparedPurchase = {message: draft.message};
++			this.reads = new Map(); this.frm.__retail_active_pi_panel = this;
++			try {
++				const commit = async () => {
++					const focusToken = this.frm.__retail_pi_panel_focus_token = (this.frm.__retail_pi_panel_focus_token || 0) + 1;
++					this.frm.__retail_purchase_scan_active = true;
++					setTimeout(() => { if (this.frm.__retail_pi_panel_focus_token === focusToken) this.frm.__retail_purchase_scan_active = false; }, 600);
++					let row = draft.row.serial_no ? null : window.retail.purchaseLine.lineMatch(this.frm, draft.row);
++					if (row && this.frm.doc.doctype === "Purchase Order" && row.schedule_date !== draft.row.schedule_date) row = null;
++					if (row) {
++						window.retail.purchaseLine.bump(this.frm, row, {...draft.message, qty});
++						this.dirtyFields.delete("qty");
++						const qtyEdit = preparedEdits.findIndex(([name]) => name === "qty");
++						if (qtyEdit >= 0) preparedEdits.splice(qtyEdit, 1);
++					} else {
++						row = (this.frm.doc.items || []).find(item => !item.item_code) || this.frm.add_child("items");
++						const message = {...draft.message, qty: 1};
++						if (message.vat_tax?.item_tax_rates) message.vat_tax = {...message.vat_tax,
++							item_tax_rates: {...message.vat_tax.item_tax_rates, [row.name]: message.vat_tax.item_tax_rates[draft.childName]}};
++						window.retail.purchaseLine.applyPrepared(this.frm, row, message);
++						await window.retail.purchaseLine.ready(row);
++						row.custom_packing_detail = draft.row.custom_packing_detail;
++						this.dirtyFields.add("qty");
++					}
++					if (reuseVat && (row.item_tax_template || "") === (draft.row.item_tax_template || "")) {
++						const setup = draft.message.vat_tax;
++						const rates = {...setup.item_tax_rates};
++						if (Object.hasOwn(rates, draft.childName)) {
++							rates[row.name] = rates[draft.childName];
++							if (row.name !== draft.childName) delete rates[draft.childName];
++						}
++						this.preparedPurchase.vat = window.retail.transaction_items?.preparePanelVat?.(this.frm, {...setup, item_tax_rates: rates});
++					}
++					this.draft = null; this.name = row.name;
++					if (this.dirtyFields.has("qty")) this.controls.qty.set_input(qty);
++					if (this.dirtyFields.size) await this.applyEdits(false, preparedEdits);
++					else await window.retail.transaction_items?.flushVatTaxRows?.(this.frm, this.preparedPurchase.vat);
++					this.clear(); this.changed(); this.focusScan();
++				};
++				const batch = window.retail.transaction_items?.withTrackingUpdates;
++				if (batch) await batch(this.frm, commit);
++				else await commit();
++			} finally {
++				this.preparedPurchase = null; this.reads = null; delete this.frm.__retail_active_pi_panel;
++			}
+ 		}
+ 		async applySalesDraft() {
+ 			const generation = this.generation;
+@@ -775,7 +813,7 @@
+ 			const pending = {...row, ...Object.fromEntries(edits)};
+ 			const master = this.serialMaster(row);
+ 			if (checkSerialQuantity) this.validateSerials(pending, master);
+-			this.reads = new Map(); this.frm.__retail_active_pi_panel = this;
++			this.reads ||= new Map(); this.frm.__retail_active_pi_panel = this;
+ 			try {
+ 				for (const [name, value] of edits) {
+ 					if (isSales(this.frm) && (preview?.salesPriceInput || preview?.salesDiscountInput) &&
+@@ -789,10 +827,10 @@
+ 				}
+ 				if (isSales(this.frm)) await this.applySalesPricing(row, preview);
+ 				delete this.salesPricing;
+-				await window.retail.transaction_items?.flushVatTaxRows?.(this.frm);
++				await window.retail.transaction_items?.flushVatTaxRows?.(this.frm, this.preparedPurchase?.vat);
+ 				this.dirtyFields.clear(); this.error = null;
+ 				this.frm.refresh_field("items"); this.sync(true); this.changed();
+-			} finally { this.reads = null; delete this.frm.__retail_active_pi_panel; }
++			} finally { if (!this.preparedPurchase) { this.reads = null; delete this.frm.__retail_active_pi_panel; } }
+ 		}
+ 		sync(force = false) {
+ 			this.wrapper.toggle(Boolean(allowed(this.frm)));
+--- a/retail/public/js/forms/purchase_history.js
++++ b/retail/public/js/forms/purchase_history.js
+@@ -97,7 +97,7 @@
+ 		if (pacedParents.has(frm.doc.doctype) &&
+ 			(frappe.request?.ajax_count || (frm.doc.items || []).some(row =>
+ 				row.__retail_vat_syncing || row.__retail_sell_price_syncing) || frm.__quick_receipt?.pending ||
+-				frm.__retail_purchase_action?.active)) {
++				frm.__retail_active_pi_panel || frm.__pi_item_panel?.busy || frm.__retail_purchase_action?.active)) {
+ 			state.timer = setTimeout(() => refresh(frm), 250);
+ 			return;
+ 		}
+--- a/retail/public/js/forms/purchase_stock_identity.js
++++ b/retail/public/js/forms/purchase_stock_identity.js
+@@ -155,6 +155,10 @@
+ 			$(frm.wrapper).on("grid-row-render.retailPurchaseTracking", (_event, row) => styleRow(frm, row));
+ 		}
+ 		if (reload) state.items.clear();
++		// The panel resolver already read these fields with Item permissions.
++		const panelItem = !reload && frm.__retail_active_pi_panel?.preparedPurchase?.message.item;
++		if (panelItem && ["has_serial_no", "has_batch_no", "create_new_batch"].every(field => Object.hasOwn(panelItem, field)))
++			state.items.set(panelItem.name, panelItem);
+ 		const generation = ++state.generation;
+ 		const codes = [...new Set((frm.doc.items || []).map(row => row.item_code).filter(Boolean))];
+ 		// Item loading already fetched permission-filtered metadata. Reuse only
+--- a/retail/public/js/forms/transaction_items.js
++++ b/retail/public/js/forms/transaction_items.js
+@@ -873,13 +873,23 @@
+ 		}
+ 		return pending.get(key);
+ 	};
+-	window.retail.transaction_items.flushVatTaxRows = async frm => {
++	// The panel may reuse its server-validated tax structure for this commit only.
++	window.retail.transaction_items.preparePanelVat = (frm, setup) =>
++		setup && !setup.vat_disabled && Array.isArray(setup.tax_rows) && setup.item_tax_rates
++			? {key: vatTaxStructureKey(frm), setup} : null;
++	window.retail.transaction_items.flushVatTaxRows = async (frm, prepared) => {
+ 		while (frm.__retail_syncing_vat_tax_rows || frm.__retail_running_erpnext_totals) {
+ 			await new Promise(resolve => setTimeout(resolve, 16));
+ 		}
+ 		clearTimeout(frm.__retail_vat_tax_rows_timer);
+ 		frm.__retail_vat_tax_rows_generation = (frm.__retail_vat_tax_rows_generation || 0) + 1;
+-		await syncVatTaxRows(frm, true);
++		if (frm.__retail_active_pi_panel && ["Purchase Invoice", "Purchase Receipt", "Purchase Order"].includes(frm.doc.doctype) &&
++			!frm.doc.custom_trading_vat_disabled && vatTaxStructureKey(frm) === frm.__retail_vat_tax_key) {
++			// Quantity/rate edits change totals, not the already validated tax structure.
++			await runErpnextTotals(frm);
++			return;
++		}
++		await syncVatTaxRows(frm, true, prepared);
+ 	};
+ 
+ 	function queueVatTaxRowsSync(frm) {
+@@ -895,7 +905,7 @@
+ 				// intermediate VAT calls otherwise extend every after_ajax barrier.
+ 				await frappe.after_ajax();
+ 				if (generation !== frm.__retail_vat_tax_rows_generation) return;
+-				if (frm.__retail_purchase_action?.active || frm.__quick_receipt?.pending) {
++				if (frm.__retail_active_pi_panel || frm.__retail_purchase_action?.active || frm.__quick_receipt?.pending) {
+ 					queueVatTaxRowsSync(frm);
+ 					return;
+ 				}
+@@ -925,7 +935,7 @@
+ 			doc.custom_trading_vat_disabled ? 1 : 0, items].join("\u0001");
+ 	}
+ 
+-	async function syncVatTaxRows(frm, force) {
++	async function syncVatTaxRows(frm, force, prepared) {
+ 		if (isCompletedPos(frm)) return;
+ 		if (!canSyncVatTaxRows(frm) || frm.__retail_syncing_vat_tax_rows) return;
+ 		const key = vatTaxStructureKey(frm);
+@@ -933,7 +943,7 @@
+ 
+ 		frm.__retail_syncing_vat_tax_rows = true;
+ 		try {
+-			const response = await frappe.call({
++			const response = prepared?.key === key ? {message: prepared.setup} : await frappe.call({
+ 				method: "retail.domains.transactions.vat.get_transaction_vat_tax_rows",
+ 				args: {
+ 					doc: frm.doc,

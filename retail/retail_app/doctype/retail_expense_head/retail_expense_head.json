@@ -1,0 +1,95 @@
+{
+ "doctype": "DocType",
+ "name": "Retail Expense Head",
+ "module": "Retail-app",
+ "engine": "InnoDB",
+ "field_order": [
+  "expense_head",
+  "company",
+  "expense_account",
+  "disabled",
+  "tax_account",
+  "tax_template",
+  "tax_rate",
+  "proof_required"
+ ],
+ "fields": [
+  {
+   "fieldname": "expense_head",
+   "label": "Expense Head",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "reqd": 1,
+   "options": "Company"
+  },
+  {
+   "fieldname": "expense_account",
+   "label": "Expense Account",
+   "fieldtype": "Link",
+   "reqd": 1,
+   "options": "Account"
+  },
+  {
+   "fieldname": "disabled",
+   "label": "Disabled",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "tax_account",
+   "label": "Input Tax Account",
+   "fieldtype": "Link",
+   "options": "Account",
+   "read_only": 1,
+   "description": "Use an input tax code only for recoverable tax. Include nonrecoverable tax in the expense amount."
+  },
+  {
+   "fieldname": "tax_rate",
+   "label": "Default Tax Rate (%)",
+   "fieldtype": "Percent",
+   "read_only": 1
+  },
+  {
+   "fieldname": "proof_required",
+   "label": "Receipt Required",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "tax_template",
+   "label": "Tax Code",
+   "fieldtype": "Link",
+   "options": "Item Tax Template"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Accounts User",
+   "read": 1
+  },
+  {
+   "role": "Accounts Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  }
+ ],
+ "autoname": "",
+ "title_field": "expense_head",
+ "search_fields": "expense_head,expense_account",
+ "track_changes": 1,
+ "quick_entry": 1,
+ "show_title_field_in_link": 1,
+ "naming_rule": "By script"
+}

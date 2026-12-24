@@ -46,6 +46,11 @@ class TestPurchaseLineFill(unittest.TestCase):
 		self.assertEqual(details_call.call_args.args[0]["uom"], "Box-10")
 		self.mocks[1].assert_called_once_with("555")
 
+	def test_summary_includes_batch_creation_preference(self):
+		result = line_fill.fill_line(self.document(), item_code="SKU", child_name="row-1")
+		self.assertIs(result["item"], self.item)
+		self.assertIn("create_new_batch", self.mocks[-1].get_value.call_args.args[2])
+
 	def test_named_item_does_not_scan_again(self):
 		line_fill.fill_line(self.document(), item_code="SKU", uom="Nos", child_name="row-1")
 		self.mocks[1].assert_not_called()

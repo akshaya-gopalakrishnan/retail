@@ -6,7 +6,7 @@ from frappe.desk.desktop import get_workspace_sidebar_items as get_standard_work
 
 SYSTEM_MANAGER_ROLE = "System Manager"
 ALWAYS_VISIBLE_WORKSPACES = {"Business Home"}
-HIDDEN_SIDEBAR_WORKSPACES = {"Sales Stock View", "Stock View"}
+HIDDEN_SIDEBAR_WORKSPACES = {"Sales Stock View", "Stock View", "Expense Heads"}
 MANUFACTURING_WORKSPACE_ALIASES = {
 	"Manufacturing BOM": "BOM",
 	"Manufacturing Production Plan": "Production Plan",
@@ -95,6 +95,8 @@ WORKSPACE_ROUTE_PERMISSIONS = {
 	"Payments": (("doctype", "Payment Entry"),),
 	"Taxes": (("doctype", "Sales Taxes and Charges Template"),),
 	"Journal Entries": (("doctype", "Journal Entry"),),
+	"Expenses": (("doctype", "Retail Expense Entry"),),
+	"Expense Heads": (("doctype", "Retail Expense Head"),),
 	"Accounts Receivable": (("report", "Accounts Receivable"),),
 	"Accounts Payable": (("report", "Accounts Payable"),),
 	"POS Invoices": (("doctype", "POS Invoice"),),
@@ -202,6 +204,8 @@ WORKSPACE_MODULES = {
 	"Payments": "Accounts",
 	"Taxes": "Accounts",
 	"Journal Entries": "Accounts",
+	"Expenses": "Accounts",
+	"Expense Heads": "Accounts",
 	"Accounts Receivable": "Accounts",
 	"Accounts Payable": "Accounts",
 	"Reports": "Accounts",
@@ -268,6 +272,8 @@ WORKSPACE_SIDEBAR_GROUPS = {
 	"Payments": "Accounts",
 	"Taxes": "Accounts",
 	"Journal Entries": "Accounts",
+	"Expenses": "Accounts",
+	"Expense Heads": "Accounts",
 	"Accounts Receivable": "Accounts",
 	"Accounts Payable": "Accounts",
 	"Manufacturing": "Manufacturing",

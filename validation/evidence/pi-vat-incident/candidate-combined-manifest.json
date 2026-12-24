@@ -1,0 +1,42 @@
+{
+  "status": "Prepared only; client trace confirms sequential requests, Total after-change validation pending",
+  "excludes": [
+    "selector cache experiment",
+    "two-file browser optimization",
+    "rollback (separate patch)",
+    "unrelated existing changes"
+  ],
+  "files": [
+    {
+      "file": "retail/domains/purchase/line_fill.py",
+      "expected_before_sha256": "c05202f5e9b39c7fb5585640a59c1277b62800e041a70ff995669b610cfbc3eb",
+      "candidate_after_sha256": "15c29f9e3e886f8116a8bf8ca319c37fca7d956be110c420ba9642072b823398",
+      "combined_after_sha256": "15c29f9e3e886f8116a8bf8ca319c37fca7d956be110c420ba9642072b823398"
+    },
+    {
+      "file": "retail/public/js/forms/purchase_invoice_item_panel.js",
+      "expected_before_sha256": "51aa2c0f431a2955edad6b58815bcb3002823ee4370dfd472eeff1d6b3902138",
+      "candidate_after_sha256": "f6d6cff94ae19d3702f2e06652dd323bec986a002c5022e5077645ee84ec36fb",
+      "combined_after_sha256": "3ae5d641bae8a6a4b2ce8f8d557b755bf22e567bd7bbc13b36b5fd0d2a6e333b"
+    },
+    {
+      "file": "retail/public/js/forms/purchase_history.js",
+      "expected_before_sha256": "6fed294c995a6d1c7d11c465f7c5e767a8b80131eb556c6acdbf7315dc7a66bf",
+      "candidate_after_sha256": "b952002ecc8397b4e4a66a6d5e1b6f8026755e5a817fb8d770f516515914e94b",
+      "combined_after_sha256": "b952002ecc8397b4e4a66a6d5e1b6f8026755e5a817fb8d770f516515914e94b"
+    },
+    {
+      "file": "retail/public/js/forms/purchase_stock_identity.js",
+      "expected_before_sha256": "20e8f994dde20d28a04168b83a2a0a8d19b425c563af67c647f346dc979adac2",
+      "candidate_after_sha256": "5cba88c8244ff038682bbecba1c80b87527ab5a3411bbdf8c33ea2d8079075fa",
+      "combined_after_sha256": "5cba88c8244ff038682bbecba1c80b87527ab5a3411bbdf8c33ea2d8079075fa"
+    },
+    {
+      "file": "retail/public/js/forms/transaction_items.js",
+      "expected_before_sha256": "c491062080f777b5f810a36fec3daaff5d17b3bea26efac65a0faee0e6a23e65",
+      "candidate_after_sha256": "958b6fdbc7a3dc7a2d0b5e3c606b7ea0c279555ea091af2cf346b21b9dd6c73f",
+      "combined_after_sha256": "958b6fdbc7a3dc7a2d0b5e3c606b7ea0c279555ea091af2cf346b21b9dd6c73f"
+    }
+  ],
+  "includes_separate_retry_safety": true
+}

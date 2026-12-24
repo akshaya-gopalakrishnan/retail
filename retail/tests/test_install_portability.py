@@ -75,10 +75,12 @@ class TestInstallPortability(unittest.TestCase):
 
 	def test_fixture_dependencies_are_prepared_before_install_setup(self):
 		self.assertEqual(hooks.after_install, [
-			"retail.install.prepare_fixture_doctypes", "retail.backend_sales_admin.install",
+			"retail.install.prepare_fixture_doctypes", "retail.item_supplier.install",
+			"retail.backend_sales_admin.install",
 			"retail.mobile_app_settings.install",
 			"retail.api.stock_reconciliation.install", "retail.api.stock_adjustment.install",
 			"retail.purchase_invoice_rounding.install",
+			"retail.stock_status_supplier.install", "retail.item_list_supplier.install",
 		])
 		self.assertIn("retail.delegated_access.install", hooks.after_sync)
 		self.assertIn("retail.delegated_access.install", hooks.after_migrate)

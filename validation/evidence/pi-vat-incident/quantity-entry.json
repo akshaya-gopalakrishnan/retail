@@ -1,0 +1,35 @@
+{
+  "results": [
+    {
+      "typed": "5",
+      "preview": 5,
+      "qty": 5,
+      "rate": 285.71,
+      "stock_qty": 50
+    },
+    {
+      "typed": "5.5",
+      "preview": 5.5,
+      "qty": 5.5,
+      "rate": 285.71,
+      "stock_qty": 55
+    },
+    {
+      "typed": "0.5",
+      "preview": 0.5,
+      "qty": 0.5,
+      "rate": 285.71,
+      "stock_qty": 5
+    },
+    {
+      "typed": "500",
+      "preview": 500,
+      "qty": 500,
+      "rate": 285.71,
+      "stock_qty": 5000
+    }
+  ],
+  "paste": 5.5,
+  "repeatScanQty": 6.5,
+  "errors": []
+}

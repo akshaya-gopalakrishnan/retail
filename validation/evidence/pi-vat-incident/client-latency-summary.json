@@ -1,0 +1,51 @@
+{
+  "source": "User-supplied Total browser JSON, started 2026-12-24T05:41:25.689Z",
+  "initialRows": 0,
+  "finalRows": 2,
+  "previewMs": [
+    346.5,
+    432.5
+  ],
+  "lineFillMs": [
+    306.3,
+    397.1
+  ],
+  "firstFollowups": [
+    {
+      "endpoint": "selling VAT",
+      "start": 12260.5,
+      "duration": 335.7
+    },
+    {
+      "endpoint": "document VAT",
+      "start": 12602.6,
+      "duration": 295.9
+    },
+    {
+      "endpoint": "item VAT",
+      "start": 12944.9,
+      "duration": 365.7
+    }
+  ],
+  "followingHistoryMs": 407.8,
+  "laterGroup": {
+    "firstStart": 49911.5,
+    "lastStart": 52842.6,
+    "lastDuration": 401.2,
+    "documentVatMs": [
+      440.3,
+      401.2
+    ],
+    "historyMs": 412.6,
+    "nativeTemplateMs": 356.8
+  },
+  "longTasksMs": [
+    60,
+    103,
+    52
+  ],
+  "allObservedHttpStatuses": 200,
+  "applyCompletionCaptured": false,
+  "firstFollowupSpanMs": 1050.1,
+  "laterRequestSpanMs": 3332.3
+}

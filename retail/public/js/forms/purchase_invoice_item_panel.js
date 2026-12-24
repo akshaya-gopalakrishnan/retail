@@ -113,6 +113,7 @@
 					if (code && code !== this.row()?.item_code) this.run(() => this.add({item_code: code}));
 				}});
 			this.decorateInput(this.search, "search");
+			this.search.frm = frm;
 			window.retail.purchase_packing_search?.bind(this.search, choice => this.run(() => this.add(choice)), isSales(frm));
 			const barcodeLine = $('<div class="pi-entry-barcode-line"></div>').appendTo(searchCell);
 			this.barcode = $('<span class="pi-entry-barcode"></span>').appendTo(barcodeLine);
@@ -158,6 +159,14 @@
 				if (name === "serial_no") { df.fieldtype = "Small Text"; df.placeholder = __("One serial number per line (Shift+Enter for a new line)"); }
 				if (name === "batch_no") df.get_query = () => ({filters: {item: this.row()?.item_code, disabled: 0}});
 				const control = this.controls[name] = this.control(cell, df);
+				if (name === "qty" && frm.doc.doctype === "Purchase Invoice") {
+					control.$input.on("input.piQtyTyping", () => { this.qtyTyping = true; });
+					control.$input.on("blur.piQtyCommit", () => {
+						this.flushQtyText?.(); this.qtyTyping = false;
+						Promise.resolve(control.parse_validate_and_set_in_model(control.get_input_value()))
+							.catch(error => { this.error = error; console.error(error); });
+					});
+				}
 				if (["batch_no", "serial_no"].includes(name)) this.decorateInput(control, name);
 				if (name === "serial_no") control.$input.on("input.piSerial", () => this.resizeSerialInput(true));
 				control.df.onchange = () => {
@@ -268,6 +277,18 @@
 		lookup(request) {
 			if (!this.reads || !readMethods.has(request.method)) return null;
 			const args = request.args || {};
+			const prepared = this.preparedPurchase;
+			if (prepared && args.item_code === prepared.message.item_code) {
+				const message = prepared.message;
+				if (request.method.endsWith(".get_item_selling_vat_rate") && Object.hasOwn(message, "selling_vat_rate")) return Promise.resolve({message: message.selling_vat_rate});
+				if (request.method.endsWith(".get_standard_selling_rate") && args.uom === message.uom && Object.hasOwn(message, "selling_rate"))
+					return Promise.resolve({message: message.selling_rate});
+				if (request.method.endsWith(".get_transaction_item_vat_rate") && Object.hasOwn(message, "purchase_vat_rate") &&
+					args.child_doctype === this.frm.doc.doctype + " Item" && args.parent_doctype === this.frm.doc.doctype &&
+					(args.item_tax_template || "") === (message.details?.item_tax_template || "") &&
+					!this.frm.doc.custom_trading_vat_disabled)
+					return Promise.resolve({message: message.purchase_vat_rate});
+			}
 			const key = JSON.stringify([request.method, Object.keys(args).sort().filter(k => args[k] != null).map(k => [k, args[k]])]);
 			if (!this.reads.has(key)) this.reads.set(key, Promise.resolve(frappe.call(request)).catch(error => {this.reads.delete(key); throw error;}));
 			return this.reads.get(key);
@@ -278,7 +299,12 @@
 				if (!allowed(this.frm) || generation !== this.generation) return;
 				this.busy = true; this.buttons(true); this.status.text(__("Loading…"));
 				try { await action(); this.status.empty(); }
-				catch (error) { this.status.text(__("Could not apply the changes. Correct the entry before saving.")); throw error; }
+				catch (error) {
+					const detail = error?.message || error?.statusText;
+					this.status.text(detail ? __("Could not finish item entry: {0}", [detail]) :
+						__("Could not finish item entry. A required request failed; check the item row before retrying."));
+					throw error;
+				}
 				finally { this.busy = false; this.buttons(false); }
 			});
 			// Keep the next action usable after an error, while exposing failure to Save.
@@ -372,10 +398,15 @@
 				if (text) {
 					input.setRangeText(text, input.selectionStart, input.selectionEnd, "end");
 					input.dispatchEvent(new Event("input", {bubbles: true}));
-					input.dispatchEvent(new Event("change", {bubbles: true}));
+					if (this.frm.doc.doctype !== "Purchase Invoice")
+						input.dispatchEvent(new Event("change", {bubbles: true}));
 				}
 			};
-			if (suffix && (this.qtyScanText || "").length >= 3) {
+			if (this.frm.doc.doctype === "Purchase Invoice") this.flushQtyText = flush;
+			const buffered = this.qtyScanText || "";
+			const quantityText = this.frm.doc.doctype === "Purchase Invoice" &&
+				(/[.,]/.test(buffered) || (/^\d+$/.test(buffered) && buffered.length < 6));
+			if (suffix && buffered.length >= 3 && !quantityText) {
 				event.preventDefault(); event.stopImmediatePropagation();
 				clearTimeout(this.qtyScanTimer);
 				const barcode = this.qtyScanText; this.qtyScanText = "";
@@ -391,15 +422,19 @@
 			return true;
 		}
 
+		vatRowsSignature() {
+			return JSON.stringify((this.frm.doc.items || []).map(row => [row.name, row.item_code, row.item_tax_template]));
+		}
 		context() {
 			const doc = this.frm.doc;
 			return JSON.stringify([doc.company, doc.supplier, doc.customer, doc.quotation_to, doc.party_name, doc.delivery_date, doc.valid_till, doc.currency, doc.conversion_rate, doc.buying_price_list, doc.selling_price_list,
 				doc.is_pos, doc.pos_profile, doc.custom_van_warehouse, doc.custom_trading_vat_disabled,
 				doc.price_list_currency, doc.plc_conversion_rate, doc.set_warehouse, doc.posting_date, doc.update_stock,
-				doc.transaction_type, doc.tax_category, doc.ignore_pricing_rule, doc.transaction_date, doc.schedule_date,
+				doc.transaction_type, doc.tax_category, doc.cost_center, doc.ignore_pricing_rule, doc.transaction_date, doc.schedule_date,
 				(doc.taxes || []).map(t => [t.account_head, t.rate, t.charge_type, t.category, t.included_in_print_rate])]);
 		}
 		clear() {
+			this.qtyTyping = false;
 			clearTimeout(this.qtyScanTimer); this.qtyScanText = "";
 			this.generation++;
 			this.draft = null; this.salesEdit = null; delete this.salesPricing; this.name = null; this.dirtyFields.clear(); this.error = null;
@@ -422,6 +457,7 @@
 			const barcode = scan.search_value || scan.barcode;
 			if (keepScan && current && current.context === context && !current.message.serial_no &&
 				((barcode && current.row.barcode === barcode) || (scan.item_code === current.row.item_code && scan.uom === current.row.uom))) {
+				this.qtyTyping = false;
 				this.updatePreview("qty", flt(current.row.qty) + 1); this.focusQty(); return;
 			}
 			const empty = (this.frm.doc.items || []).find(row => !row.item_code);
@@ -440,7 +476,8 @@
 			if (this.frm.doc.doctype === "Sales Order") row.delivery_date = this.frm.doc.delivery_date || "";
 			row.custom_packing_detail = scan.packing_id || "";
 			this.serialItems.set(row.item_code, message.item || {});
-			this.draft = {row, message, context, childName: empty?.name || "pi-panel-preview"};
+			this.qtyTyping = false;
+			this.draft = {row, message, context, vatRows: this.vatRowsSignature(), childName: empty?.name || "pi-panel-preview"};
 			this.name = null; this.dirtyFields.clear(); this.error = null;
 			this.frm.dirty(); this.sync(true);
 			this.focusQty();
@@ -499,7 +536,7 @@
 			if (this.frm.doc.doctype === "Purchase Order") row.schedule_date = this.frm.doc.schedule_date || "";
 			if (this.frm.doc.doctype === "Sales Order") row.delivery_date = this.frm.doc.delivery_date || "";
 			row.custom_packing_detail = draft.row.custom_packing_detail;
-			this.draft = {...draft, row, message, context};
+			this.draft = {...draft, row, message, context, vatRows: this.vatRowsSignature()};
 			this.updatePreview("qty", draft.row.qty);
 			for (const [name, value] of edits) {
 				if (isSales(this.frm) && ["rate", "custom_rate_including_vat", "amount", "custom_amount_including_vat", "discount_percentage", "discount_amount"].includes(name)) continue;
@@ -512,6 +549,60 @@
 		}
 
 		async apply() {
+			if (this.frm.doc.doctype !== "Purchase Invoice") return this.applyChanges();
+			// Finish earlier native field work before taking the rollback boundary.
+			await this.flushFocused();
+			if (!this.draft && !this.dirtyFields.size) return this.applyChanges();
+			return this.withApplyRollback(() => this.applyChanges());
+		}
+		async withApplyRollback(action) {
+			if (this.frm.doc.doctype !== "Purchase Invoice" || this.purchaseApplyActive) return action();
+			await new Promise(resolve => frappe.after_ajax(resolve));
+			const doc = this.frm.doc, generation = this.generation;
+			const snapshot = JSON.parse(JSON.stringify(doc, (key, value) =>
+				key.startsWith("__retail_") || typeof value === "function" ? undefined : value));
+			const draft = this.draft && {...this.draft, row: {...this.draft.row}};
+			const name = this.name, dirtyFields = new Set(this.dirtyFields);
+			const inputs = Object.fromEntries(Object.entries(this.controls).map(([key, control]) => [key, control.get_value()]));
+			const vatKey = this.frm.__retail_vat_tax_key;
+			// Keep other user edits outside this short native calculation boundary.
+			frappe.dom.freeze(__("Applying item changes…"));
+			this.purchaseApplyActive = true;
+			try {
+				return await action();
+			} catch (error) {
+				// The failing request may follow an inserted/merged row or a quantity
+				// handler. Drain its callbacks, then restore the complete unsaved state,
+				// including taxes, totals, tracking and FOC children, without recalculating.
+				await new Promise(resolve => frappe.after_ajax(resolve));
+				if (this.frm.doc === doc && generation === this.generation) {
+					clearTimeout(this.frm.__retail_vat_tax_rows_timer);
+					this.frm.__retail_vat_tax_rows_generation = (this.frm.__retail_vat_tax_rows_generation || 0) + 1;
+					frappe.model.sync(snapshot);
+					// Native model sync treats explicit nulls as missing keys. Keep
+					// deliberate blank values identical to the pre-Apply document.
+					const restoreNulls = (source, target) => {
+						for (const [field, value] of Object.entries(source)) {
+							if (value === null) target[field] = null;
+							else if (typeof value === "object" && target[field]) restoreNulls(value, target[field]);
+						}
+					};
+					restoreNulls(snapshot, doc);
+					this.frm.__retail_vat_tax_key = vatKey;
+					this.draft = draft; this.name = name; this.dirtyFields = dirtyFields;
+					this.frm.refresh_fields();
+					this.sync(true);
+					// Existing-row edits live in controls until Apply succeeds.
+					if (!draft) for (const field of dirtyFields) this.controls[field]?.set_input(inputs[field]);
+					this.error = error;
+				}
+				throw error;
+			} finally {
+				this.purchaseApplyActive = false;
+				frappe.dom.unfreeze();
+			}
+		}
+		async applyChanges() {
 			if (!allowed(this.frm)) {
 				if (this.draft || this.dirtyFields.size) frappe.throw(__("Clear pending panel changes before changing the document type."));
 				return;
@@ -533,30 +624,52 @@
 			this.validateSerials(draft.row, draft.message.item);
 			const preparedEdits = [...this.dirtyFields].map(name => [name, draft.row[name]]);
 			if (!this.dirtyFields.has("qty")) preparedEdits.push(["qty", qty]);
-			const focusToken = this.frm.__retail_pi_panel_focus_token = (this.frm.__retail_pi_panel_focus_token || 0) + 1;
-			this.frm.__retail_purchase_scan_active = true;
-			setTimeout(() => { if (this.frm.__retail_pi_panel_focus_token === focusToken) this.frm.__retail_purchase_scan_active = false; }, 600);
-			let row = draft.row.serial_no ? null : window.retail.purchaseLine.lineMatch(this.frm, draft.row);
-			if (row && this.frm.doc.doctype === "Purchase Order" && row.schedule_date !== draft.row.schedule_date) row = null;
-			if (row) {
-				window.retail.purchaseLine.bump(this.frm, row, {...draft.message, qty});
-				this.dirtyFields.delete("qty");
-				const qtyEdit = preparedEdits.findIndex(([name]) => name === "qty");
-				if (qtyEdit >= 0) preparedEdits.splice(qtyEdit, 1);
-			} else {
-				row = (this.frm.doc.items || []).find(item => !item.item_code) || this.frm.add_child("items");
-				const message = {...draft.message, qty: 1};
-				if (message.vat_tax?.item_tax_rates) message.vat_tax = {...message.vat_tax,
-					item_tax_rates: {...message.vat_tax.item_tax_rates, [row.name]: message.vat_tax.item_tax_rates[draft.childName]}};
-				window.retail.purchaseLine.applyPrepared(this.frm, row, message);
-				if (this.frm.doc.doctype === "Purchase Order") await window.retail.purchaseLine.ready(row);
-				row.custom_packing_detail = draft.row.custom_packing_detail;
-				this.dirtyFields.add("qty");
+			const reuseVat = draft.vatRows === this.vatRowsSignature() && draft.message.vat_tax && !draft.message.vat_tax.vat_disabled;
+			this.preparedPurchase = {message: draft.message};
+			this.reads = new Map(); this.frm.__retail_active_pi_panel = this;
+			try {
+				const commit = async () => {
+					const focusToken = this.frm.__retail_pi_panel_focus_token = (this.frm.__retail_pi_panel_focus_token || 0) + 1;
+					this.frm.__retail_purchase_scan_active = true;
+					setTimeout(() => { if (this.frm.__retail_pi_panel_focus_token === focusToken) this.frm.__retail_purchase_scan_active = false; }, 600);
+					let row = draft.row.serial_no ? null : window.retail.purchaseLine.lineMatch(this.frm, draft.row);
+					if (row && this.frm.doc.doctype === "Purchase Order" && row.schedule_date !== draft.row.schedule_date) row = null;
+					if (row) {
+						window.retail.purchaseLine.bump(this.frm, row, {...draft.message, qty});
+						this.dirtyFields.delete("qty");
+						const qtyEdit = preparedEdits.findIndex(([name]) => name === "qty");
+						if (qtyEdit >= 0) preparedEdits.splice(qtyEdit, 1);
+					} else {
+						row = (this.frm.doc.items || []).find(item => !item.item_code) || this.frm.add_child("items");
+						const message = {...draft.message, qty: 1};
+						if (message.vat_tax?.item_tax_rates) message.vat_tax = {...message.vat_tax,
+							item_tax_rates: {...message.vat_tax.item_tax_rates, [row.name]: message.vat_tax.item_tax_rates[draft.childName]}};
+						window.retail.purchaseLine.applyPrepared(this.frm, row, message);
+						await window.retail.purchaseLine.ready(row);
+						row.custom_packing_detail = draft.row.custom_packing_detail;
+						this.dirtyFields.add("qty");
+					}
+					if (reuseVat && (row.item_tax_template || "") === (draft.row.item_tax_template || "")) {
+						const setup = draft.message.vat_tax;
+						const rates = {...setup.item_tax_rates};
+						if (Object.hasOwn(rates, draft.childName)) {
+							rates[row.name] = rates[draft.childName];
+							if (row.name !== draft.childName) delete rates[draft.childName];
+						}
+						this.preparedPurchase.vat = window.retail.transaction_items?.preparePanelVat?.(this.frm, {...setup, item_tax_rates: rates});
+					}
+					this.draft = null; this.name = row.name;
+					if (this.dirtyFields.has("qty")) this.controls.qty.set_input(qty);
+					if (this.dirtyFields.size) await this.applyEdits(false, preparedEdits);
+					else await window.retail.transaction_items?.flushVatTaxRows?.(this.frm, this.preparedPurchase.vat);
+					this.clear(); this.changed(); this.focusScan();
+				};
+				const batch = window.retail.transaction_items?.withTrackingUpdates;
+				if (batch) await batch(this.frm, commit);
+				else await commit();
+			} finally {
+				this.preparedPurchase = null; this.reads = null; delete this.frm.__retail_active_pi_panel;
 			}
-			this.draft = null; this.name = row.name;
-			if (this.dirtyFields.has("qty")) this.controls.qty.set_input(qty);
-			await this.applyEdits(false, preparedEdits);
-			this.clear(); this.changed(); this.focusScan();
 		}
 		async applySalesDraft() {
 			const generation = this.generation;
@@ -686,6 +799,7 @@
 		}
 
 		async flushFocused() {
+			this.flushQtyText?.(); this.qtyTyping = false;
 			if (!this.row()) return;
 			// Identify edits before any callback recalculates the preview. Comparing
 			// later would mistake the old displayed amounts for new user edits and
@@ -747,6 +861,10 @@
 		}
 
 		async applyEdits(checkSerialQuantity = true, preparedEdits = null) {
+			if (!this.dirtyFields.size) return this.applyEditsChanges(checkSerialQuantity, preparedEdits);
+			return this.withApplyRollback(() => this.applyEditsChanges(checkSerialQuantity, preparedEdits));
+		}
+		async applyEditsChanges(checkSerialQuantity = true, preparedEdits = null) {
 			const preview = this.salesPricing || this.salesEdit;
 			const row = this.salesEdit ? (this.frm.doc.items || []).find(item => item.name === this.name) : this.row();
 			if (!this.dirtyFields.size) { this.error = null; return; }
@@ -775,7 +893,7 @@
 			const pending = {...row, ...Object.fromEntries(edits)};
 			const master = this.serialMaster(row);
 			if (checkSerialQuantity) this.validateSerials(pending, master);
-			this.reads = new Map(); this.frm.__retail_active_pi_panel = this;
+			this.reads ||= new Map(); this.frm.__retail_active_pi_panel = this;
 			try {
 				for (const [name, value] of edits) {
 					if (isSales(this.frm) && (preview?.salesPriceInput || preview?.salesDiscountInput) &&
@@ -789,10 +907,10 @@
 				}
 				if (isSales(this.frm)) await this.applySalesPricing(row, preview);
 				delete this.salesPricing;
-				await window.retail.transaction_items?.flushVatTaxRows?.(this.frm);
+				await window.retail.transaction_items?.flushVatTaxRows?.(this.frm, this.preparedPurchase?.vat);
 				this.dirtyFields.clear(); this.error = null;
 				this.frm.refresh_field("items"); this.sync(true); this.changed();
-			} finally { this.reads = null; delete this.frm.__retail_active_pi_panel; }
+			} finally { if (!this.preparedPurchase) { this.reads = null; delete this.frm.__retail_active_pi_panel; } }
 		}
 		sync(force = false) {
 			this.wrapper.toggle(Boolean(allowed(this.frm)));
@@ -804,8 +922,21 @@
 			}
 			this.syncing = true;
 			try {
-				this.selector.empty().append($('<option value=""></option>').text(__("Edit existing item…")));
-				for (const row of this.rows()) this.selector.append($('<option></option>').val(row.name).text(`${row.idx}. ${row.item_name || row.item_code} (${row.uom || ""})`));
+				const selectorRows = this.rows().map(row => [row.name, `${row.idx}. ${row.item_name || row.item_code} (${row.uom || ""})`]);
+				const selectorSignature = JSON.stringify([__("Edit existing item…"), selectorRows]);
+				// PI updates sync repeatedly during native quantity/tax callbacks.
+				// Reuse options only while every identity, label and order is unchanged.
+				if (this.frm.doc.doctype !== "Purchase Invoice" && window.retail.performance_flags?.panel_selector_cache !== true) {
+					this.selector.empty().append($('<option value=""></option>').text(__("Edit existing item…")));
+					for (const [name, label] of selectorRows) this.selector.append($('<option></option>').val(name).text(label));
+					this.selectorSignature = null;
+				} else if (this.selectorSignature !== selectorSignature) {
+					const options = document.createDocumentFragment();
+					options.appendChild(new Option(__("Edit existing item…"), ""));
+					for (const [name, label] of selectorRows) options.appendChild(new Option(label, name));
+					this.selector.empty().append(options);
+					this.selectorSignature = selectorSignature;
+				}
 				const row = this.row();
 				this.selector.val(this.draft ? "" : row?.name || "");
 				this.selectorButton.text(!this.draft && row ? `${row.idx}. ${row.item_name || row.item_code} (${row.uom || ""}) ▾` : __("Edit existing item…") + " ▾");
@@ -822,7 +953,8 @@
 					if (["custom_upd_sell_price", "custom_new_sell_rate", "custom_new_sell_incl", "custom_cur_sell_rate"].includes(name)) show = Boolean(this.frm.doc.custom_allow_selling_price);
 					control.$wrapper.parent().toggle(show);
 					if (["batch_no", "serial_no"].includes(name)) this.wrapper.toggleClass(`pi-entry-has-${name}`, show);
-					control.set_input(name === "serial_no" ? this.panelSerials(row) : row?.[name] ?? "");
+					if (!(name === "qty" && this.qtyTyping && document.activeElement === control.$input?.[0]))
+						control.set_input(name === "serial_no" ? this.panelSerials(row) : row?.[name] ?? "");
 					if (["batch_no", "serial_no"].includes(name)) {
 						const enabled = Number(master[name === "batch_no" ? "has_batch_no" : "has_serial_no"]);
 						control.df.read_only = !enabled || Boolean(row?.serial_and_batch_bundle); control.refresh();

@@ -1,0 +1,77 @@
+--- a/retail/public/js/forms/purchase_invoice_item_panel.js
++++ b/retail/public/js/forms/purchase_invoice_item_panel.js
+@@ -159,6 +159,14 @@
+ 				if (name === "serial_no") { df.fieldtype = "Small Text"; df.placeholder = __("One serial number per line (Shift+Enter for a new line)"); }
+ 				if (name === "batch_no") df.get_query = () => ({filters: {item: this.row()?.item_code, disabled: 0}});
+ 				const control = this.controls[name] = this.control(cell, df);
++				if (name === "qty" && frm.doc.doctype === "Purchase Invoice") {
++					control.$input.on("input.piQtyTyping", () => { this.qtyTyping = true; });
++					control.$input.on("blur.piQtyCommit", () => {
++						this.flushQtyText?.(); this.qtyTyping = false;
++						Promise.resolve(control.parse_validate_and_set_in_model(control.get_input_value()))
++							.catch(error => { this.error = error; console.error(error); });
++					});
++				}
+ 				if (["batch_no", "serial_no"].includes(name)) this.decorateInput(control, name);
+ 				if (name === "serial_no") control.$input.on("input.piSerial", () => this.resizeSerialInput(true));
+ 				control.df.onchange = () => {
+@@ -390,10 +398,15 @@
+ 				if (text) {
+ 					input.setRangeText(text, input.selectionStart, input.selectionEnd, "end");
+ 					input.dispatchEvent(new Event("input", {bubbles: true}));
+-					input.dispatchEvent(new Event("change", {bubbles: true}));
++					if (this.frm.doc.doctype !== "Purchase Invoice")
++						input.dispatchEvent(new Event("change", {bubbles: true}));
+ 				}
+ 			};
+-			if (suffix && (this.qtyScanText || "").length >= 3) {
++			if (this.frm.doc.doctype === "Purchase Invoice") this.flushQtyText = flush;
++			const buffered = this.qtyScanText || "";
++			const quantityText = this.frm.doc.doctype === "Purchase Invoice" &&
++				(/[.,]/.test(buffered) || (/^\d+$/.test(buffered) && buffered.length < 6));
++			if (suffix && buffered.length >= 3 && !quantityText) {
+ 				event.preventDefault(); event.stopImmediatePropagation();
+ 				clearTimeout(this.qtyScanTimer);
+ 				const barcode = this.qtyScanText; this.qtyScanText = "";
+@@ -421,6 +434,7 @@
+ 				(doc.taxes || []).map(t => [t.account_head, t.rate, t.charge_type, t.category, t.included_in_print_rate])]);
+ 		}
+ 		clear() {
++			this.qtyTyping = false;
+ 			clearTimeout(this.qtyScanTimer); this.qtyScanText = "";
+ 			this.generation++;
+ 			this.draft = null; this.salesEdit = null; delete this.salesPricing; this.name = null; this.dirtyFields.clear(); this.error = null;
+@@ -443,6 +457,7 @@
+ 			const barcode = scan.search_value || scan.barcode;
+ 			if (keepScan && current && current.context === context && !current.message.serial_no &&
+ 				((barcode && current.row.barcode === barcode) || (scan.item_code === current.row.item_code && scan.uom === current.row.uom))) {
++				this.qtyTyping = false;
+ 				this.updatePreview("qty", flt(current.row.qty) + 1); this.focusQty(); return;
+ 			}
+ 			const empty = (this.frm.doc.items || []).find(row => !row.item_code);
+@@ -461,6 +476,7 @@
+ 			if (this.frm.doc.doctype === "Sales Order") row.delivery_date = this.frm.doc.delivery_date || "";
+ 			row.custom_packing_detail = scan.packing_id || "";
+ 			this.serialItems.set(row.item_code, message.item || {});
++			this.qtyTyping = false;
+ 			this.draft = {row, message, context, vatRows: this.vatRowsSignature(), childName: empty?.name || "pi-panel-preview"};
+ 			this.name = null; this.dirtyFields.clear(); this.error = null;
+ 			this.frm.dirty(); this.sync(true);
+@@ -783,6 +799,7 @@
+ 		}
+ 
+ 		async flushFocused() {
++			this.flushQtyText?.(); this.qtyTyping = false;
+ 			if (!this.row()) return;
+ 			// Identify edits before any callback recalculates the preview. Comparing
+ 			// later would mistake the old displayed amounts for new user edits and
+@@ -936,7 +953,8 @@
+ 					if (["custom_upd_sell_price", "custom_new_sell_rate", "custom_new_sell_incl", "custom_cur_sell_rate"].includes(name)) show = Boolean(this.frm.doc.custom_allow_selling_price);
+ 					control.$wrapper.parent().toggle(show);
+ 					if (["batch_no", "serial_no"].includes(name)) this.wrapper.toggleClass(`pi-entry-has-${name}`, show);
+-					control.set_input(name === "serial_no" ? this.panelSerials(row) : row?.[name] ?? "");
++					if (!(name === "qty" && this.qtyTyping && document.activeElement === control.$input?.[0]))
++						control.set_input(name === "serial_no" ? this.panelSerials(row) : row?.[name] ?? "");
+ 					if (["batch_no", "serial_no"].includes(name)) {
+ 						const enabled = Number(master[name === "batch_no" ? "has_batch_no" : "has_serial_no"]);
+ 						control.df.read_only = !enabled || Boolean(row?.serial_and_batch_bundle); control.refresh();

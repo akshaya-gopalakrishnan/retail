@@ -1,0 +1,758 @@
+{
+  "catalogue": {
+    "Item": 73,
+    "Retail Packing Detail": 47,
+    "Purchase Invoice Item": 222
+  },
+  "indexes": {
+    "Item": [
+      {
+        "Table": "tabItem",
+        "Non_unique": 0,
+        "Key_name": "PRIMARY",
+        "Seq_in_index": 1,
+        "Column_name": "name",
+        "Collation": "A",
+        "Cardinality": 73,
+        "Sub_part": null,
+        "Packed": null,
+        "Null": "",
+        "Index_type": "BTREE",
+        "Comment": "",
+        "Index_comment": "",
+        "Ignored": "NO"
+      },
+      {
+        "Table": "tabItem",
+        "Non_unique": 0,
+        "Key_name": "item_code",
+        "Seq_in_index": 1,
+        "Column_name": "item_code",
+        "Collation": "A",
+        "Cardinality": 73,
+        "Sub_part": null,
+        "Packed": null,
+        "Null": "YES",
+        "Index_type": "BTREE",
+        "Comment": "",
+        "Index_comment": "",
+        "Ignored": "NO"
+      },
+      {
+        "Table": "tabItem",
+        "Non_unique": 1,
+        "Key_name": "item_name",
+        "Seq_in_index": 1,
+        "Column_name": "item_name",
+        "Collation": "A",
+        "Cardinality": 73,
+        "Sub_part": null,
+        "Packed": null,
+        "Null": "YES",
+        "Index_type": "BTREE",
+        "Comment": "",
+        "Index_comment": "",
+        "Ignored": "NO"
+      },
+      {
+        "Table": "tabItem",
+        "Non_unique": 1,
+        "Key_name": "item_group",
+        "Seq_in_index": 1,
+        "Column_name": "item_group",
+        "Collation": "A",
+        "Cardinality": 36,
+        "Sub_part": null,
+        "Packed": null,
+        "Null": "YES",
+        "Index_type": "BTREE",
+        "Comment": "",
+        "Index_comment": "",
+        "Ignored": "NO"
+      },
+      {
+        "Table": "tabItem",
+        "Non_unique": 1,
+        "Key_name": "disabled",
+        "Seq_in_index": 1,
+        "Column_name": "disabled",
+        "Collation": "A",
+        "Cardinality": 4,
+        "Sub_part": null,
+        "Packed": null,
+        "Null": "",
+        "Index_type": "BTREE",
+        "Comment": "",
+        "Index_comment": "",
+        "Ignored": "NO"
+      },
+      {
+        "Table": "tabItem",
+        "Non_unique": 1,
+        "Key_name": "variant_of",
+        "Seq_in_index": 1,
+        "Column_name": "variant_of",
+        "Collation": "A",
+        "Cardinality": 4,
+        "Sub_part": null,
+        "Packed": null,
+        "Null": "YES",
+        "Index_type": "BTREE",
+        "Comment": "",
+        "Index_comment": "",
+        "Ignored": "NO"
+      },
+      {
+        "Table": "tabItem",
+        "Non_unique": 1,
+        "Key_name": "modified",
+        "Seq_in_index": 1,
+        "Column_name": "modified",
+        "Collation": "A",
+        "Cardinality": 73,
+        "Sub_part": null,
+        "Packed": null,
+        "Null": "YES",
+        "Index_type": "BTREE",
+        "Comment": "",
+        "Index_comment": "",
+        "Ignored": "NO"
+      },
+      {
+        "Table": "tabItem",
+        "Non_unique": 1,
+        "Key_name": "custom_barcode_index",
+        "Seq_in_index": 1,
+        "Column_name": "custom_barcode",
+        "Collation": "A",
+        "Cardinality": 73,
+        "Sub_part": null,
+        "Packed": null,
+        "Null": "YES",
+        "Index_type": "BTREE",
+        "Comment": "",
+        "Index_comment": "",
+        "Ignored": "NO"
+      }
+    ],
+    "Retail Packing Detail": [
+      {
+        "Table": "tabRetail Packing Detail",
+        "Non_unique": 0,
+        "Key_name": "PRIMARY",
+        "Seq_in_index": 1,
+        "Column_name": "name",
+        "Collation": "A",
+        "Cardinality": 48,
+        "Sub_part": null,
+        "Packed": null,
+        "Null": "",
+        "Index_type": "BTREE",
+        "Comment": "",
+        "Index_comment": "",
+        "Ignored": "NO"
+      },
+      {
+        "Table": "tabRetail Packing Detail",
+        "Non_unique": 1,
+        "Key_name": "parent",
+        "Seq_in_index": 1,
+        "Column_name": "parent",
+        "Collation": "A",
+        "Cardinality": 48,
+        "Sub_part": null,
+        "Packed": null,
+        "Null": "YES",
+        "Index_type": "BTREE",
+        "Comment": "",
+        "Index_comment": "",
+        "Ignored": "NO"
+      },
+      {
+        "Table": "tabRetail Packing Detail",
+        "Non_unique": 1,
+        "Key_name": "barcode_index",
+        "Seq_in_index": 1,
+        "Column_name": "barcode",
+        "Collation": "A",
+        "Cardinality": 48,
+        "Sub_part": null,
+        "Packed": null,
+        "Null": "YES",
+        "Index_type": "BTREE",
+        "Comment": "",
+        "Index_comment": "",
+        "Ignored": "NO"
+      }
+    ]
+  },
+  "results": [
+    {
+      "operation": "initial",
+      "trial": 0,
+      "ms": 109.30481700006567,
+      "result_count": 5,
+      "response_bytes": 958,
+      "queries": [
+        {
+          "ms": 2.013981999880343,
+          "sql": "\n\t\t\tselect `tabItem`.name as item_code, `tabItem`.item_name,\n\t\t\t\t`tabItem`.item_name as packing_name,\n\t\t\t\tcoalesce(`tabItem`.custom_barcode, '') as barcode,\n\t\t\t\t`tabItem`.stock_uom as uom, `tabItem`.stock_uom as packing_uom,\n\t\t\t\t1 as conversion_factor, '' as packing_id\n\t\t\tfrom `tabItem`\n\t\t\twhere `tabItem`.disabled = 0 and `tabItem`.is_purchase_item = 1\n\t\t\t\tand `tabItem`.has_variants = 0 \n\t\t\torder by `tabItem`.modified desc, `tabItem`.name desc\n\t\t\tlimit %(batch_size)s offset %(start)s\n\t\t"
+        },
+        {
+          "ms": 0.5479290000494075,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 0.34496100010983355,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 0.3533820001848653,
+          "sql": "SELECT DISTINCT COUNT(*) FROM `tabItem`"
+        },
+        {
+          "ms": 4.042936999894664,
+          "sql": "select\n\t\t\ttabItem.name , item_name, item_group, customer_code, if(length(tabItem.description) > 40, \t\t\tconcat(substr(tabItem.description, 1, 40), \"...\"), description) as description\n\t\tfrom tabItem\n\t\twhere tabItem.docstatus < 2\n\t\t\tand tabItem.disabled=0\n\t\t\tand tabItem.has_variants=0\n\t\t\tand (tabItem.end_of_life > %(today)s or ifnull(tabItem.end_of_life, '0000-00-00')='0000-00-00')\n\t\t\tand (item_name like %(txt)s or description like %(txt)s or item_group like %(txt)s or customer_code like %(txt)s or name like %(txt)s or item_code like %(txt)s or tabItem.item_code IN (select parent from `tabItem Barcode` where barcode LIKE %(txt)s)\n\t\t\t\tor tabItem.description LIKE %(txt)s)\n\t\t\t and `tabItem`.`name` in ('I-98', 'I-99', 'I-1', 'I-66', 'I-82', 'I-57', 'I-31', 'I-3', 'I-2', 'I-97', 'I-30', 'I-53', 'I-18', 'I-4', 'I-59', 'I-81', 'I-84', 'I-87', 'I-89', 'I-90') \n\t\torder by\n\t\t\tif(locate(%(_txt)s, name), locate(%(_txt)s, name), 99999),\n\t\t\tif(locate(%(_txt)s, item_name), locate(%(_txt)s, item_name), 99999),\n\t\t\tidx desc,\n\t\t\tname, item_name\n\t\tlimit %(start)s, %(page_len)s "
+        }
+      ]
+    },
+    {
+      "operation": "initial",
+      "trial": 1,
+      "ms": 10.32523199978641,
+      "result_count": 5,
+      "response_bytes": 958,
+      "queries": [
+        {
+          "ms": 1.7758009998942725,
+          "sql": "\n\t\t\tselect `tabItem`.name as item_code, `tabItem`.item_name,\n\t\t\t\t`tabItem`.item_name as packing_name,\n\t\t\t\tcoalesce(`tabItem`.custom_barcode, '') as barcode,\n\t\t\t\t`tabItem`.stock_uom as uom, `tabItem`.stock_uom as packing_uom,\n\t\t\t\t1 as conversion_factor, '' as packing_id\n\t\t\tfrom `tabItem`\n\t\t\twhere `tabItem`.disabled = 0 and `tabItem`.is_purchase_item = 1\n\t\t\t\tand `tabItem`.has_variants = 0 \n\t\t\torder by `tabItem`.modified desc, `tabItem`.name desc\n\t\t\tlimit %(batch_size)s offset %(start)s\n\t\t"
+        },
+        {
+          "ms": 0.7823680000456079,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 0.7373369999186252,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 0.6540500000937755,
+          "sql": "SELECT DISTINCT COUNT(*) FROM `tabItem`"
+        },
+        {
+          "ms": 1.5402849999190948,
+          "sql": "select\n\t\t\ttabItem.name , item_name, item_group, customer_code, if(length(tabItem.description) > 40, \t\t\tconcat(substr(tabItem.description, 1, 40), \"...\"), description) as description\n\t\tfrom tabItem\n\t\twhere tabItem.docstatus < 2\n\t\t\tand tabItem.disabled=0\n\t\t\tand tabItem.has_variants=0\n\t\t\tand (tabItem.end_of_life > %(today)s or ifnull(tabItem.end_of_life, '0000-00-00')='0000-00-00')\n\t\t\tand (item_name like %(txt)s or description like %(txt)s or item_group like %(txt)s or customer_code like %(txt)s or name like %(txt)s or item_code like %(txt)s or tabItem.item_code IN (select parent from `tabItem Barcode` where barcode LIKE %(txt)s)\n\t\t\t\tor tabItem.description LIKE %(txt)s)\n\t\t\t and `tabItem`.`name` in ('I-98', 'I-99', 'I-1', 'I-66', 'I-82', 'I-57', 'I-31', 'I-3', 'I-2', 'I-97', 'I-30', 'I-53', 'I-18', 'I-4', 'I-59', 'I-81', 'I-84', 'I-87', 'I-89', 'I-90') \n\t\torder by\n\t\t\tif(locate(%(_txt)s, name), locate(%(_txt)s, name), 99999),\n\t\t\tif(locate(%(_txt)s, item_name), locate(%(_txt)s, item_name), 99999),\n\t\t\tidx desc,\n\t\t\tname, item_name\n\t\tlimit %(start)s, %(page_len)s "
+        }
+      ]
+    },
+    {
+      "operation": "initial",
+      "trial": 2,
+      "ms": 14.831566999873758,
+      "result_count": 5,
+      "response_bytes": 958,
+      "queries": [
+        {
+          "ms": 2.639238000028854,
+          "sql": "\n\t\t\tselect `tabItem`.name as item_code, `tabItem`.item_name,\n\t\t\t\t`tabItem`.item_name as packing_name,\n\t\t\t\tcoalesce(`tabItem`.custom_barcode, '') as barcode,\n\t\t\t\t`tabItem`.stock_uom as uom, `tabItem`.stock_uom as packing_uom,\n\t\t\t\t1 as conversion_factor, '' as packing_id\n\t\t\tfrom `tabItem`\n\t\t\twhere `tabItem`.disabled = 0 and `tabItem`.is_purchase_item = 1\n\t\t\t\tand `tabItem`.has_variants = 0 \n\t\t\torder by `tabItem`.modified desc, `tabItem`.name desc\n\t\t\tlimit %(batch_size)s offset %(start)s\n\t\t"
+        },
+        {
+          "ms": 0.9661770000093384,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 0.8797279999726015,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 0.8116940000491013,
+          "sql": "SELECT DISTINCT COUNT(*) FROM `tabItem`"
+        },
+        {
+          "ms": 3.120358999922246,
+          "sql": "select\n\t\t\ttabItem.name , item_name, item_group, customer_code, if(length(tabItem.description) > 40, \t\t\tconcat(substr(tabItem.description, 1, 40), \"...\"), description) as description\n\t\tfrom tabItem\n\t\twhere tabItem.docstatus < 2\n\t\t\tand tabItem.disabled=0\n\t\t\tand tabItem.has_variants=0\n\t\t\tand (tabItem.end_of_life > %(today)s or ifnull(tabItem.end_of_life, '0000-00-00')='0000-00-00')\n\t\t\tand (item_name like %(txt)s or description like %(txt)s or item_group like %(txt)s or customer_code like %(txt)s or name like %(txt)s or item_code like %(txt)s or tabItem.item_code IN (select parent from `tabItem Barcode` where barcode LIKE %(txt)s)\n\t\t\t\tor tabItem.description LIKE %(txt)s)\n\t\t\t and `tabItem`.`name` in ('I-98', 'I-99', 'I-1', 'I-66', 'I-82', 'I-57', 'I-31', 'I-3', 'I-2', 'I-97', 'I-30', 'I-53', 'I-18', 'I-4', 'I-59', 'I-81', 'I-84', 'I-87', 'I-89', 'I-90') \n\t\torder by\n\t\t\tif(locate(%(_txt)s, name), locate(%(_txt)s, name), 99999),\n\t\t\tif(locate(%(_txt)s, item_name), locate(%(_txt)s, item_name), 99999),\n\t\t\tidx desc,\n\t\t\tname, item_name\n\t\tlimit %(start)s, %(page_len)s "
+        }
+      ]
+    },
+    {
+      "operation": "code",
+      "trial": 0,
+      "ms": 12.679835999961142,
+      "result_count": 4,
+      "response_bytes": 888,
+      "queries": [
+        {
+          "ms": 3.091211999844745,
+          "sql": "\n\t\tselect * from (\n\t\t\tselect `tabItem`.name as item_code, `tabItem`.item_name,\n\t\t\t\t`tabItem`.item_name as packing_name,\n\t\t\t\tcoalesce(`tabItem`.custom_barcode, '') as barcode,\n\t\t\t\t`tabItem`.stock_uom as uom, `tabItem`.stock_uom as packing_uom,\n\t\t\t\t1 as conversion_factor, '' as packing_id\n\t\t\tfrom `tabItem`\n\t\t\twhere `tabItem`.disabled = 0 and `tabItem`.is_purchase_item = 1\n\t\t\t\tand `tabItem`.has_variants = 0 \n\t\t\t\tand (`tabItem`.name like %(txt)s or (lower(coalesce(`tabItem`.item_name, '')) like %(word0)s escape '=')\n\t\t\t\t\tor `tabItem`.custom_barcode like %(txt)s)\n\t\t\tunion all\n\t\t\tselect `tabItem`.name, `tabItem`.item_name, p.packing_name,\n\t\t\t\tcoalesce(p.barcode, ''), p.uom, coalesce(nullif(p.packing_uom, ''), p.uom),\n\t\t\t\tp.conversion_factor, p.name\n\t\t\tfrom `tabItem` inner join `tabRetail Packing Detail` p\n\t\t\t\ton p.parent = `tabItem`.name and p.parenttype = 'Item'\n\t\t\twhere `tabItem`.disabled = 0 and `tabItem`.is_purchase_item = 1\n\t\t\t\tand `tabItem`.has_variants = 0 and coalesce(p.disabled, 0) = 0\n\t\t\t\tand p.conversion_factor > 0 and coalesce(p.uom, '') != '' \n\t\t\t\tand (`tabItem`.name like %(txt)s or (lower(coalesce(`tabItem`.item_name, '')) like %(word0)s escape '=')\n\t\t\t\t\tor `tabItem`.custom_barcode like %(txt)s or p.barcode like %(txt)s\n\t\t\t\t\tor (lower(coalesce(p.packing_name, '')) like %(packing_word0)s escape '=') or p.packing_uom like %(txt)s)\n\t\t) choices\n\t\torder by\n\t\t\tcase when barcode = %(exact)s then 0\n\t\t\t\twhen item_code = %(exact)s then 1\n\t\t\t\twhen item_name = %(exact)s then 2\n\t\t\t\twhen packing_name = %(exact)s then 3\n\t\t\t\twhen barcode like %(prefix)s then 4 else 5 end,\n\t\t\tcase when lower(item_name) = %(name_exact)s then 0\n\t\twhen lower(item_name) like %(name_prefix)s escape '=' then 1\n\t\twhen lower(item_name) like %(name_phrase)s escape '=' then 2\n\t\twhen (lower(item_name) like %(begin0)s escape '=' or lower(item_name) like %(boundary0)s escape '=') then 3 else 4 end,\n\t\tlength(item_name),\n\t\t\titem_name, item_code, conversion_factor, packing_id\n\t\tlimit %(batch_size)s offset %(start)s\n\t\t"
+        },
+        {
+          "ms": 0.8457679998628009,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 0.6805479999911768,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 0.5704630000309407,
+          "sql": "SELECT DISTINCT COUNT(*) FROM `tabItem`"
+        },
+        {
+          "ms": 0.9944869998435024,
+          "sql": "select\n\t\t\ttabItem.name , item_name, item_group, customer_code, if(length(tabItem.description) > 40, \t\t\tconcat(substr(tabItem.description, 1, 40), \"...\"), description) as description\n\t\tfrom tabItem\n\t\twhere tabItem.docstatus < 2\n\t\t\tand tabItem.disabled=0\n\t\t\tand tabItem.has_variants=0\n\t\t\tand (tabItem.end_of_life > %(today)s or ifnull(tabItem.end_of_life, '0000-00-00')='0000-00-00')\n\t\t\tand (item_name like %(txt)s or description like %(txt)s or item_group like %(txt)s or customer_code like %(txt)s or name like %(txt)s or item_code like %(txt)s or tabItem.item_code IN (select parent from `tabItem Barcode` where barcode LIKE %(txt)s)\n\t\t\t\tor tabItem.description LIKE %(txt)s)\n\t\t\t and `tabItem`.`name` in ('I-54') \n\t\torder by\n\t\t\tif(locate(%(_txt)s, name), locate(%(_txt)s, name), 99999),\n\t\t\tif(locate(%(_txt)s, item_name), locate(%(_txt)s, item_name), 99999),\n\t\t\tidx desc,\n\t\t\tname, item_name\n\t\tlimit %(start)s, %(page_len)s "
+        }
+      ]
+    },
+    {
+      "operation": "code",
+      "trial": 1,
+      "ms": 11.883800000077827,
+      "result_count": 4,
+      "response_bytes": 888,
+      "queries": [
+        {
+          "ms": 2.1215010001469636,
+          "sql": "\n\t\tselect * from (\n\t\t\tselect `tabItem`.name as item_code, `tabItem`.item_name,\n\t\t\t\t`tabItem`.item_name as packing_name,\n\t\t\t\tcoalesce(`tabItem`.custom_barcode, '') as barcode,\n\t\t\t\t`tabItem`.stock_uom as uom, `tabItem`.stock_uom as packing_uom,\n\t\t\t\t1 as conversion_factor, '' as packing_id\n\t\t\tfrom `tabItem`\n\t\t\twhere `tabItem`.disabled = 0 and `tabItem`.is_purchase_item = 1\n\t\t\t\tand `tabItem`.has_variants = 0 \n\t\t\t\tand (`tabItem`.name like %(txt)s or (lower(coalesce(`tabItem`.item_name, '')) like %(word0)s escape '=')\n\t\t\t\t\tor `tabItem`.custom_barcode like %(txt)s)\n\t\t\tunion all\n\t\t\tselect `tabItem`.name, `tabItem`.item_name, p.packing_name,\n\t\t\t\tcoalesce(p.barcode, ''), p.uom, coalesce(nullif(p.packing_uom, ''), p.uom),\n\t\t\t\tp.conversion_factor, p.name\n\t\t\tfrom `tabItem` inner join `tabRetail Packing Detail` p\n\t\t\t\ton p.parent = `tabItem`.name and p.parenttype = 'Item'\n\t\t\twhere `tabItem`.disabled = 0 and `tabItem`.is_purchase_item = 1\n\t\t\t\tand `tabItem`.has_variants = 0 and coalesce(p.disabled, 0) = 0\n\t\t\t\tand p.conversion_factor > 0 and coalesce(p.uom, '') != '' \n\t\t\t\tand (`tabItem`.name like %(txt)s or (lower(coalesce(`tabItem`.item_name, '')) like %(word0)s escape '=')\n\t\t\t\t\tor `tabItem`.custom_barcode like %(txt)s or p.barcode like %(txt)s\n\t\t\t\t\tor (lower(coalesce(p.packing_name, '')) like %(packing_word0)s escape '=') or p.packing_uom like %(txt)s)\n\t\t) choices\n\t\torder by\n\t\t\tcase when barcode = %(exact)s then 0\n\t\t\t\twhen item_code = %(exact)s then 1\n\t\t\t\twhen item_name = %(exact)s then 2\n\t\t\t\twhen packing_name = %(exact)s then 3\n\t\t\t\twhen barcode like %(prefix)s then 4 else 5 end,\n\t\t\tcase when lower(item_name) = %(name_exact)s then 0\n\t\twhen lower(item_name) like %(name_prefix)s escape '=' then 1\n\t\twhen lower(item_name) like %(name_phrase)s escape '=' then 2\n\t\twhen (lower(item_name) like %(begin0)s escape '=' or lower(item_name) like %(boundary0)s escape '=') then 3 else 4 end,\n\t\tlength(item_name),\n\t\t\titem_name, item_code, conversion_factor, packing_id\n\t\tlimit %(batch_size)s offset %(start)s\n\t\t"
+        },
+        {
+          "ms": 0.886155999978655,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 1.0554680000041117,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 1.0638249998464744,
+          "sql": "SELECT DISTINCT COUNT(*) FROM `tabItem`"
+        },
+        {
+          "ms": 1.1832479999611678,
+          "sql": "select\n\t\t\ttabItem.name , item_name, item_group, customer_code, if(length(tabItem.description) > 40, \t\t\tconcat(substr(tabItem.description, 1, 40), \"...\"), description) as description\n\t\tfrom tabItem\n\t\twhere tabItem.docstatus < 2\n\t\t\tand tabItem.disabled=0\n\t\t\tand tabItem.has_variants=0\n\t\t\tand (tabItem.end_of_life > %(today)s or ifnull(tabItem.end_of_life, '0000-00-00')='0000-00-00')\n\t\t\tand (item_name like %(txt)s or description like %(txt)s or item_group like %(txt)s or customer_code like %(txt)s or name like %(txt)s or item_code like %(txt)s or tabItem.item_code IN (select parent from `tabItem Barcode` where barcode LIKE %(txt)s)\n\t\t\t\tor tabItem.description LIKE %(txt)s)\n\t\t\t and `tabItem`.`name` in ('I-54') \n\t\torder by\n\t\t\tif(locate(%(_txt)s, name), locate(%(_txt)s, name), 99999),\n\t\t\tif(locate(%(_txt)s, item_name), locate(%(_txt)s, item_name), 99999),\n\t\t\tidx desc,\n\t\t\tname, item_name\n\t\tlimit %(start)s, %(page_len)s "
+        }
+      ]
+    },
+    {
+      "operation": "code",
+      "trial": 2,
+      "ms": 8.958597999935591,
+      "result_count": 4,
+      "response_bytes": 888,
+      "queries": [
+        {
+          "ms": 1.6184149999389774,
+          "sql": "\n\t\tselect * from (\n\t\t\tselect `tabItem`.name as item_code, `tabItem`.item_name,\n\t\t\t\t`tabItem`.item_name as packing_name,\n\t\t\t\tcoalesce(`tabItem`.custom_barcode, '') as barcode,\n\t\t\t\t`tabItem`.stock_uom as uom, `tabItem`.stock_uom as packing_uom,\n\t\t\t\t1 as conversion_factor, '' as packing_id\n\t\t\tfrom `tabItem`\n\t\t\twhere `tabItem`.disabled = 0 and `tabItem`.is_purchase_item = 1\n\t\t\t\tand `tabItem`.has_variants = 0 \n\t\t\t\tand (`tabItem`.name like %(txt)s or (lower(coalesce(`tabItem`.item_name, '')) like %(word0)s escape '=')\n\t\t\t\t\tor `tabItem`.custom_barcode like %(txt)s)\n\t\t\tunion all\n\t\t\tselect `tabItem`.name, `tabItem`.item_name, p.packing_name,\n\t\t\t\tcoalesce(p.barcode, ''), p.uom, coalesce(nullif(p.packing_uom, ''), p.uom),\n\t\t\t\tp.conversion_factor, p.name\n\t\t\tfrom `tabItem` inner join `tabRetail Packing Detail` p\n\t\t\t\ton p.parent = `tabItem`.name and p.parenttype = 'Item'\n\t\t\twhere `tabItem`.disabled = 0 and `tabItem`.is_purchase_item = 1\n\t\t\t\tand `tabItem`.has_variants = 0 and coalesce(p.disabled, 0) = 0\n\t\t\t\tand p.conversion_factor > 0 and coalesce(p.uom, '') != '' \n\t\t\t\tand (`tabItem`.name like %(txt)s or (lower(coalesce(`tabItem`.item_name, '')) like %(word0)s escape '=')\n\t\t\t\t\tor `tabItem`.custom_barcode like %(txt)s or p.barcode like %(txt)s\n\t\t\t\t\tor (lower(coalesce(p.packing_name, '')) like %(packing_word0)s escape '=') or p.packing_uom like %(txt)s)\n\t\t) choices\n\t\torder by\n\t\t\tcase when barcode = %(exact)s then 0\n\t\t\t\twhen item_code = %(exact)s then 1\n\t\t\t\twhen item_name = %(exact)s then 2\n\t\t\t\twhen packing_name = %(exact)s then 3\n\t\t\t\twhen barcode like %(prefix)s then 4 else 5 end,\n\t\t\tcase when lower(item_name) = %(name_exact)s then 0\n\t\twhen lower(item_name) like %(name_prefix)s escape '=' then 1\n\t\twhen lower(item_name) like %(name_phrase)s escape '=' then 2\n\t\twhen (lower(item_name) like %(begin0)s escape '=' or lower(item_name) like %(boundary0)s escape '=') then 3 else 4 end,\n\t\tlength(item_name),\n\t\t\titem_name, item_code, conversion_factor, packing_id\n\t\tlimit %(batch_size)s offset %(start)s\n\t\t"
+        },
+        {
+          "ms": 0.8012939999844093,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 0.7138250000480184,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 0.6221419998837519,
+          "sql": "SELECT DISTINCT COUNT(*) FROM `tabItem`"
+        },
+        {
+          "ms": 0.992505999874993,
+          "sql": "select\n\t\t\ttabItem.name , item_name, item_group, customer_code, if(length(tabItem.description) > 40, \t\t\tconcat(substr(tabItem.description, 1, 40), \"...\"), description) as description\n\t\tfrom tabItem\n\t\twhere tabItem.docstatus < 2\n\t\t\tand tabItem.disabled=0\n\t\t\tand tabItem.has_variants=0\n\t\t\tand (tabItem.end_of_life > %(today)s or ifnull(tabItem.end_of_life, '0000-00-00')='0000-00-00')\n\t\t\tand (item_name like %(txt)s or description like %(txt)s or item_group like %(txt)s or customer_code like %(txt)s or name like %(txt)s or item_code like %(txt)s or tabItem.item_code IN (select parent from `tabItem Barcode` where barcode LIKE %(txt)s)\n\t\t\t\tor tabItem.description LIKE %(txt)s)\n\t\t\t and `tabItem`.`name` in ('I-54') \n\t\torder by\n\t\t\tif(locate(%(_txt)s, name), locate(%(_txt)s, name), 99999),\n\t\t\tif(locate(%(_txt)s, item_name), locate(%(_txt)s, item_name), 99999),\n\t\t\tidx desc,\n\t\t\tname, item_name\n\t\tlimit %(start)s, %(page_len)s "
+        }
+      ]
+    },
+    {
+      "operation": "name",
+      "trial": 0,
+      "ms": 12.727327999982663,
+      "result_count": 4,
+      "response_bytes": 888,
+      "queries": [
+        {
+          "ms": 3.302985000118497,
+          "sql": "\n\t\tselect * from (\n\t\t\tselect `tabItem`.name as item_code, `tabItem`.item_name,\n\t\t\t\t`tabItem`.item_name as packing_name,\n\t\t\t\tcoalesce(`tabItem`.custom_barcode, '') as barcode,\n\t\t\t\t`tabItem`.stock_uom as uom, `tabItem`.stock_uom as packing_uom,\n\t\t\t\t1 as conversion_factor, '' as packing_id\n\t\t\tfrom `tabItem`\n\t\t\twhere `tabItem`.disabled = 0 and `tabItem`.is_purchase_item = 1\n\t\t\t\tand `tabItem`.has_variants = 0 \n\t\t\t\tand (`tabItem`.name like %(txt)s or (lower(coalesce(`tabItem`.item_name, '')) like %(word0)s escape '=' and lower(coalesce(`tabItem`.item_name, '')) like %(word1)s escape '=')\n\t\t\t\t\tor `tabItem`.custom_barcode like %(txt)s)\n\t\t\tunion all\n\t\t\tselect `tabItem`.name, `tabItem`.item_name, p.packing_name,\n\t\t\t\tcoalesce(p.barcode, ''), p.uom, coalesce(nullif(p.packing_uom, ''), p.uom),\n\t\t\t\tp.conversion_factor, p.name\n\t\t\tfrom `tabItem` inner join `tabRetail Packing Detail` p\n\t\t\t\ton p.parent = `tabItem`.name and p.parenttype = 'Item'\n\t\t\twhere `tabItem`.disabled = 0 and `tabItem`.is_purchase_item = 1\n\t\t\t\tand `tabItem`.has_variants = 0 and coalesce(p.disabled, 0) = 0\n\t\t\t\tand p.conversion_factor > 0 and coalesce(p.uom, '') != '' \n\t\t\t\tand (`tabItem`.name like %(txt)s or (lower(coalesce(`tabItem`.item_name, '')) like %(word0)s escape '=' and lower(coalesce(`tabItem`.item_name, '')) like %(word1)s escape '=')\n\t\t\t\t\tor `tabItem`.custom_barcode like %(txt)s or p.barcode like %(txt)s\n\t\t\t\t\tor (lower(coalesce(p.packing_name, '')) like %(packing_word0)s escape '=' and lower(coalesce(p.packing_name, '')) like %(packing_word1)s escape '=') or p.packing_uom like %(txt)s)\n\t\t) choices\n\t\torder by\n\t\t\tcase when barcode = %(exact)s then 0\n\t\t\t\twhen item_code = %(exact)s then 1\n\t\t\t\twhen item_name = %(exact)s then 2\n\t\t\t\twhen packing_name = %(exact)s then 3\n\t\t\t\twhen barcode like %(prefix)s then 4 else 5 end,\n\t\t\tcase when lower(item_name) = %(name_exact)s then 0\n\t\twhen lower(item_name) like %(name_prefix)s escape '=' then 1\n\t\twhen lower(item_name) like %(name_phrase)s escape '=' then 2\n\t\twhen (lower(item_name) like %(begin0)s escape '=' or lower(item_name) like %(boundary0)s escape '=') and (lower(item_name) like %(begin1)s escape '=' or lower(item_name) like %(boundary1)s escape '=') then 3 else 4 end,\n\t\tlength(item_name),\n\t\t\titem_name, item_code, conversion_factor, packing_id\n\t\tlimit %(batch_size)s offset %(start)s\n\t\t"
+        },
+        {
+          "ms": 0.8507009999902948,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 0.9323669999048434,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 0.7128500001272187,
+          "sql": "SELECT DISTINCT COUNT(*) FROM `tabItem`"
+        },
+        {
+          "ms": 1.0932449999927485,
+          "sql": "select\n\t\t\ttabItem.name , item_name, item_group, customer_code, if(length(tabItem.description) > 40, \t\t\tconcat(substr(tabItem.description, 1, 40), \"...\"), description) as description\n\t\tfrom tabItem\n\t\twhere tabItem.docstatus < 2\n\t\t\tand tabItem.disabled=0\n\t\t\tand tabItem.has_variants=0\n\t\t\tand (tabItem.end_of_life > %(today)s or ifnull(tabItem.end_of_life, '0000-00-00')='0000-00-00')\n\t\t\tand (item_name like %(txt)s or description like %(txt)s or item_group like %(txt)s or customer_code like %(txt)s or name like %(txt)s or item_code like %(txt)s or tabItem.item_code IN (select parent from `tabItem Barcode` where barcode LIKE %(txt)s)\n\t\t\t\tor tabItem.description LIKE %(txt)s)\n\t\t\t and `tabItem`.`name` in ('I-54') \n\t\torder by\n\t\t\tif(locate(%(_txt)s, name), locate(%(_txt)s, name), 99999),\n\t\t\tif(locate(%(_txt)s, item_name), locate(%(_txt)s, item_name), 99999),\n\t\t\tidx desc,\n\t\t\tname, item_name\n\t\tlimit %(start)s, %(page_len)s "
+        }
+      ]
+    },
+    {
+      "operation": "name",
+      "trial": 1,
+      "ms": 12.46319000006224,
+      "result_count": 4,
+      "response_bytes": 888,
+      "queries": [
+        {
+          "ms": 2.117904999977327,
+          "sql": "\n\t\tselect * from (\n\t\t\tselect `tabItem`.name as item_code, `tabItem`.item_name,\n\t\t\t\t`tabItem`.item_name as packing_name,\n\t\t\t\tcoalesce(`tabItem`.custom_barcode, '') as barcode,\n\t\t\t\t`tabItem`.stock_uom as uom, `tabItem`.stock_uom as packing_uom,\n\t\t\t\t1 as conversion_factor, '' as packing_id\n\t\t\tfrom `tabItem`\n\t\t\twhere `tabItem`.disabled = 0 and `tabItem`.is_purchase_item = 1\n\t\t\t\tand `tabItem`.has_variants = 0 \n\t\t\t\tand (`tabItem`.name like %(txt)s or (lower(coalesce(`tabItem`.item_name, '')) like %(word0)s escape '=' and lower(coalesce(`tabItem`.item_name, '')) like %(word1)s escape '=')\n\t\t\t\t\tor `tabItem`.custom_barcode like %(txt)s)\n\t\t\tunion all\n\t\t\tselect `tabItem`.name, `tabItem`.item_name, p.packing_name,\n\t\t\t\tcoalesce(p.barcode, ''), p.uom, coalesce(nullif(p.packing_uom, ''), p.uom),\n\t\t\t\tp.conversion_factor, p.name\n\t\t\tfrom `tabItem` inner join `tabRetail Packing Detail` p\n\t\t\t\ton p.parent = `tabItem`.name and p.parenttype = 'Item'\n\t\t\twhere `tabItem`.disabled = 0 and `tabItem`.is_purchase_item = 1\n\t\t\t\tand `tabItem`.has_variants = 0 and coalesce(p.disabled, 0) = 0\n\t\t\t\tand p.conversion_factor > 0 and coalesce(p.uom, '') != '' \n\t\t\t\tand (`tabItem`.name like %(txt)s or (lower(coalesce(`tabItem`.item_name, '')) like %(word0)s escape '=' and lower(coalesce(`tabItem`.item_name, '')) like %(word1)s escape '=')\n\t\t\t\t\tor `tabItem`.custom_barcode like %(txt)s or p.barcode like %(txt)s\n\t\t\t\t\tor (lower(coalesce(p.packing_name, '')) like %(packing_word0)s escape '=' and lower(coalesce(p.packing_name, '')) like %(packing_word1)s escape '=') or p.packing_uom like %(txt)s)\n\t\t) choices\n\t\torder by\n\t\t\tcase when barcode = %(exact)s then 0\n\t\t\t\twhen item_code = %(exact)s then 1\n\t\t\t\twhen item_name = %(exact)s then 2\n\t\t\t\twhen packing_name = %(exact)s then 3\n\t\t\t\twhen barcode like %(prefix)s then 4 else 5 end,\n\t\t\tcase when lower(item_name) = %(name_exact)s then 0\n\t\twhen lower(item_name) like %(name_prefix)s escape '=' then 1\n\t\twhen lower(item_name) like %(name_phrase)s escape '=' then 2\n\t\twhen (lower(item_name) like %(begin0)s escape '=' or lower(item_name) like %(boundary0)s escape '=') and (lower(item_name) like %(begin1)s escape '=' or lower(item_name) like %(boundary1)s escape '=') then 3 else 4 end,\n\t\tlength(item_name),\n\t\t\titem_name, item_code, conversion_factor, packing_id\n\t\tlimit %(batch_size)s offset %(start)s\n\t\t"
+        },
+        {
+          "ms": 0.8384669999941252,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 1.1374790001354995,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 0.9973740000077669,
+          "sql": "SELECT DISTINCT COUNT(*) FROM `tabItem`"
+        },
+        {
+          "ms": 1.3454709999223269,
+          "sql": "select\n\t\t\ttabItem.name , item_name, item_group, customer_code, if(length(tabItem.description) > 40, \t\t\tconcat(substr(tabItem.description, 1, 40), \"...\"), description) as description\n\t\tfrom tabItem\n\t\twhere tabItem.docstatus < 2\n\t\t\tand tabItem.disabled=0\n\t\t\tand tabItem.has_variants=0\n\t\t\tand (tabItem.end_of_life > %(today)s or ifnull(tabItem.end_of_life, '0000-00-00')='0000-00-00')\n\t\t\tand (item_name like %(txt)s or description like %(txt)s or item_group like %(txt)s or customer_code like %(txt)s or name like %(txt)s or item_code like %(txt)s or tabItem.item_code IN (select parent from `tabItem Barcode` where barcode LIKE %(txt)s)\n\t\t\t\tor tabItem.description LIKE %(txt)s)\n\t\t\t and `tabItem`.`name` in ('I-54') \n\t\torder by\n\t\t\tif(locate(%(_txt)s, name), locate(%(_txt)s, name), 99999),\n\t\t\tif(locate(%(_txt)s, item_name), locate(%(_txt)s, item_name), 99999),\n\t\t\tidx desc,\n\t\t\tname, item_name\n\t\tlimit %(start)s, %(page_len)s "
+        }
+      ]
+    },
+    {
+      "operation": "name",
+      "trial": 2,
+      "ms": 11.714482999877873,
+      "result_count": 4,
+      "response_bytes": 888,
+      "queries": [
+        {
+          "ms": 2.2515040000143927,
+          "sql": "\n\t\tselect * from (\n\t\t\tselect `tabItem`.name as item_code, `tabItem`.item_name,\n\t\t\t\t`tabItem`.item_name as packing_name,\n\t\t\t\tcoalesce(`tabItem`.custom_barcode, '') as barcode,\n\t\t\t\t`tabItem`.stock_uom as uom, `tabItem`.stock_uom as packing_uom,\n\t\t\t\t1 as conversion_factor, '' as packing_id\n\t\t\tfrom `tabItem`\n\t\t\twhere `tabItem`.disabled = 0 and `tabItem`.is_purchase_item = 1\n\t\t\t\tand `tabItem`.has_variants = 0 \n\t\t\t\tand (`tabItem`.name like %(txt)s or (lower(coalesce(`tabItem`.item_name, '')) like %(word0)s escape '=' and lower(coalesce(`tabItem`.item_name, '')) like %(word1)s escape '=')\n\t\t\t\t\tor `tabItem`.custom_barcode like %(txt)s)\n\t\t\tunion all\n\t\t\tselect `tabItem`.name, `tabItem`.item_name, p.packing_name,\n\t\t\t\tcoalesce(p.barcode, ''), p.uom, coalesce(nullif(p.packing_uom, ''), p.uom),\n\t\t\t\tp.conversion_factor, p.name\n\t\t\tfrom `tabItem` inner join `tabRetail Packing Detail` p\n\t\t\t\ton p.parent = `tabItem`.name and p.parenttype = 'Item'\n\t\t\twhere `tabItem`.disabled = 0 and `tabItem`.is_purchase_item = 1\n\t\t\t\tand `tabItem`.has_variants = 0 and coalesce(p.disabled, 0) = 0\n\t\t\t\tand p.conversion_factor > 0 and coalesce(p.uom, '') != '' \n\t\t\t\tand (`tabItem`.name like %(txt)s or (lower(coalesce(`tabItem`.item_name, '')) like %(word0)s escape '=' and lower(coalesce(`tabItem`.item_name, '')) like %(word1)s escape '=')\n\t\t\t\t\tor `tabItem`.custom_barcode like %(txt)s or p.barcode like %(txt)s\n\t\t\t\t\tor (lower(coalesce(p.packing_name, '')) like %(packing_word0)s escape '=' and lower(coalesce(p.packing_name, '')) like %(packing_word1)s escape '=') or p.packing_uom like %(txt)s)\n\t\t) choices\n\t\torder by\n\t\t\tcase when barcode = %(exact)s then 0\n\t\t\t\twhen item_code = %(exact)s then 1\n\t\t\t\twhen item_name = %(exact)s then 2\n\t\t\t\twhen packing_name = %(exact)s then 3\n\t\t\t\twhen barcode like %(prefix)s then 4 else 5 end,\n\t\t\tcase when lower(item_name) = %(name_exact)s then 0\n\t\twhen lower(item_name) like %(name_prefix)s escape '=' then 1\n\t\twhen lower(item_name) like %(name_phrase)s escape '=' then 2\n\t\twhen (lower(item_name) like %(begin0)s escape '=' or lower(item_name) like %(boundary0)s escape '=') and (lower(item_name) like %(begin1)s escape '=' or lower(item_name) like %(boundary1)s escape '=') then 3 else 4 end,\n\t\tlength(item_name),\n\t\t\titem_name, item_code, conversion_factor, packing_id\n\t\tlimit %(batch_size)s offset %(start)s\n\t\t"
+        },
+        {
+          "ms": 1.001474999839047,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 1.0286159999850497,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 0.8723409998765419,
+          "sql": "SELECT DISTINCT COUNT(*) FROM `tabItem`"
+        },
+        {
+          "ms": 1.2938849999954982,
+          "sql": "select\n\t\t\ttabItem.name , item_name, item_group, customer_code, if(length(tabItem.description) > 40, \t\t\tconcat(substr(tabItem.description, 1, 40), \"...\"), description) as description\n\t\tfrom tabItem\n\t\twhere tabItem.docstatus < 2\n\t\t\tand tabItem.disabled=0\n\t\t\tand tabItem.has_variants=0\n\t\t\tand (tabItem.end_of_life > %(today)s or ifnull(tabItem.end_of_life, '0000-00-00')='0000-00-00')\n\t\t\tand (item_name like %(txt)s or description like %(txt)s or item_group like %(txt)s or customer_code like %(txt)s or name like %(txt)s or item_code like %(txt)s or tabItem.item_code IN (select parent from `tabItem Barcode` where barcode LIKE %(txt)s)\n\t\t\t\tor tabItem.description LIKE %(txt)s)\n\t\t\t and `tabItem`.`name` in ('I-54') \n\t\torder by\n\t\t\tif(locate(%(_txt)s, name), locate(%(_txt)s, name), 99999),\n\t\t\tif(locate(%(_txt)s, item_name), locate(%(_txt)s, item_name), 99999),\n\t\t\tidx desc,\n\t\t\tname, item_name\n\t\tlimit %(start)s, %(page_len)s "
+        }
+      ]
+    },
+    {
+      "operation": "packing_search",
+      "trial": 0,
+      "ms": 13.145135000058872,
+      "result_count": 1,
+      "response_bytes": 229,
+      "queries": [
+        {
+          "ms": 2.0461290000639565,
+          "sql": "\n\t\tselect * from (\n\t\t\tselect `tabItem`.name as item_code, `tabItem`.item_name,\n\t\t\t\t`tabItem`.item_name as packing_name,\n\t\t\t\tcoalesce(`tabItem`.custom_barcode, '') as barcode,\n\t\t\t\t`tabItem`.stock_uom as uom, `tabItem`.stock_uom as packing_uom,\n\t\t\t\t1 as conversion_factor, '' as packing_id\n\t\t\tfrom `tabItem`\n\t\t\twhere `tabItem`.disabled = 0 and `tabItem`.is_purchase_item = 1\n\t\t\t\tand `tabItem`.has_variants = 0 \n\t\t\t\tand (`tabItem`.name like %(txt)s or (lower(coalesce(`tabItem`.item_name, '')) like %(word0)s escape '=')\n\t\t\t\t\tor `tabItem`.custom_barcode like %(txt)s)\n\t\t\tunion all\n\t\t\tselect `tabItem`.name, `tabItem`.item_name, p.packing_name,\n\t\t\t\tcoalesce(p.barcode, ''), p.uom, coalesce(nullif(p.packing_uom, ''), p.uom),\n\t\t\t\tp.conversion_factor, p.name\n\t\t\tfrom `tabItem` inner join `tabRetail Packing Detail` p\n\t\t\t\ton p.parent = `tabItem`.name and p.parenttype = 'Item'\n\t\t\twhere `tabItem`.disabled = 0 and `tabItem`.is_purchase_item = 1\n\t\t\t\tand `tabItem`.has_variants = 0 and coalesce(p.disabled, 0) = 0\n\t\t\t\tand p.conversion_factor > 0 and coalesce(p.uom, '') != '' \n\t\t\t\tand (`tabItem`.name like %(txt)s or (lower(coalesce(`tabItem`.item_name, '')) like %(word0)s escape '=')\n\t\t\t\t\tor `tabItem`.custom_barcode like %(txt)s or p.barcode like %(txt)s\n\t\t\t\t\tor (lower(coalesce(p.packing_name, '')) like %(packing_word0)s escape '=') or p.packing_uom like %(txt)s)\n\t\t) choices\n\t\torder by\n\t\t\tcase when barcode = %(exact)s then 0\n\t\t\t\twhen item_code = %(exact)s then 1\n\t\t\t\twhen item_name = %(exact)s then 2\n\t\t\t\twhen packing_name = %(exact)s then 3\n\t\t\t\twhen barcode like %(prefix)s then 4 else 5 end,\n\t\t\tcase when lower(item_name) = %(name_exact)s then 0\n\t\twhen lower(item_name) like %(name_prefix)s escape '=' then 1\n\t\twhen lower(item_name) like %(name_phrase)s escape '=' then 2\n\t\twhen (lower(item_name) like %(begin0)s escape '=' or lower(item_name) like %(boundary0)s escape '=') then 3 else 4 end,\n\t\tlength(item_name),\n\t\t\titem_name, item_code, conversion_factor, packing_id\n\t\tlimit %(batch_size)s offset %(start)s\n\t\t"
+        },
+        {
+          "ms": 0.9043640000072628,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 0.8648559999073768,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 1.591647999930501,
+          "sql": "SELECT DISTINCT COUNT(*) FROM `tabItem`"
+        },
+        {
+          "ms": 1.5063559999362042,
+          "sql": "select\n\t\t\ttabItem.name , item_name, item_group, customer_code, if(length(tabItem.description) > 40, \t\t\tconcat(substr(tabItem.description, 1, 40), \"...\"), description) as description\n\t\tfrom tabItem\n\t\twhere tabItem.docstatus < 2\n\t\t\tand tabItem.disabled=0\n\t\t\tand tabItem.has_variants=0\n\t\t\tand (tabItem.end_of_life > %(today)s or ifnull(tabItem.end_of_life, '0000-00-00')='0000-00-00')\n\t\t\tand (item_name like %(txt)s or description like %(txt)s or item_group like %(txt)s or customer_code like %(txt)s or name like %(txt)s or item_code like %(txt)s or tabItem.item_code IN (select parent from `tabItem Barcode` where barcode LIKE %(txt)s)\n\t\t\t\tor tabItem.description LIKE %(txt)s)\n\t\t\t and `tabItem`.`name` in ('I-54') \n\t\torder by\n\t\t\tif(locate(%(_txt)s, name), locate(%(_txt)s, name), 99999),\n\t\t\tif(locate(%(_txt)s, item_name), locate(%(_txt)s, item_name), 99999),\n\t\t\tidx desc,\n\t\t\tname, item_name\n\t\tlimit %(start)s, %(page_len)s "
+        }
+      ]
+    },
+    {
+      "operation": "packing_search",
+      "trial": 1,
+      "ms": 12.00864499992349,
+      "result_count": 1,
+      "response_bytes": 229,
+      "queries": [
+        {
+          "ms": 2.0605649999652087,
+          "sql": "\n\t\tselect * from (\n\t\t\tselect `tabItem`.name as item_code, `tabItem`.item_name,\n\t\t\t\t`tabItem`.item_name as packing_name,\n\t\t\t\tcoalesce(`tabItem`.custom_barcode, '') as barcode,\n\t\t\t\t`tabItem`.stock_uom as uom, `tabItem`.stock_uom as packing_uom,\n\t\t\t\t1 as conversion_factor, '' as packing_id\n\t\t\tfrom `tabItem`\n\t\t\twhere `tabItem`.disabled = 0 and `tabItem`.is_purchase_item = 1\n\t\t\t\tand `tabItem`.has_variants = 0 \n\t\t\t\tand (`tabItem`.name like %(txt)s or (lower(coalesce(`tabItem`.item_name, '')) like %(word0)s escape '=')\n\t\t\t\t\tor `tabItem`.custom_barcode like %(txt)s)\n\t\t\tunion all\n\t\t\tselect `tabItem`.name, `tabItem`.item_name, p.packing_name,\n\t\t\t\tcoalesce(p.barcode, ''), p.uom, coalesce(nullif(p.packing_uom, ''), p.uom),\n\t\t\t\tp.conversion_factor, p.name\n\t\t\tfrom `tabItem` inner join `tabRetail Packing Detail` p\n\t\t\t\ton p.parent = `tabItem`.name and p.parenttype = 'Item'\n\t\t\twhere `tabItem`.disabled = 0 and `tabItem`.is_purchase_item = 1\n\t\t\t\tand `tabItem`.has_variants = 0 and coalesce(p.disabled, 0) = 0\n\t\t\t\tand p.conversion_factor > 0 and coalesce(p.uom, '') != '' \n\t\t\t\tand (`tabItem`.name like %(txt)s or (lower(coalesce(`tabItem`.item_name, '')) like %(word0)s escape '=')\n\t\t\t\t\tor `tabItem`.custom_barcode like %(txt)s or p.barcode like %(txt)s\n\t\t\t\t\tor (lower(coalesce(p.packing_name, '')) like %(packing_word0)s escape '=') or p.packing_uom like %(txt)s)\n\t\t) choices\n\t\torder by\n\t\t\tcase when barcode = %(exact)s then 0\n\t\t\t\twhen item_code = %(exact)s then 1\n\t\t\t\twhen item_name = %(exact)s then 2\n\t\t\t\twhen packing_name = %(exact)s then 3\n\t\t\t\twhen barcode like %(prefix)s then 4 else 5 end,\n\t\t\tcase when lower(item_name) = %(name_exact)s then 0\n\t\twhen lower(item_name) like %(name_prefix)s escape '=' then 1\n\t\twhen lower(item_name) like %(name_phrase)s escape '=' then 2\n\t\twhen (lower(item_name) like %(begin0)s escape '=' or lower(item_name) like %(boundary0)s escape '=') then 3 else 4 end,\n\t\tlength(item_name),\n\t\t\titem_name, item_code, conversion_factor, packing_id\n\t\tlimit %(batch_size)s offset %(start)s\n\t\t"
+        },
+        {
+          "ms": 0.9548479999921256,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 0.7659989998956007,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 0.8963850000327511,
+          "sql": "SELECT DISTINCT COUNT(*) FROM `tabItem`"
+        },
+        {
+          "ms": 1.5132300000004761,
+          "sql": "select\n\t\t\ttabItem.name , item_name, item_group, customer_code, if(length(tabItem.description) > 40, \t\t\tconcat(substr(tabItem.description, 1, 40), \"...\"), description) as description\n\t\tfrom tabItem\n\t\twhere tabItem.docstatus < 2\n\t\t\tand tabItem.disabled=0\n\t\t\tand tabItem.has_variants=0\n\t\t\tand (tabItem.end_of_life > %(today)s or ifnull(tabItem.end_of_life, '0000-00-00')='0000-00-00')\n\t\t\tand (item_name like %(txt)s or description like %(txt)s or item_group like %(txt)s or customer_code like %(txt)s or name like %(txt)s or item_code like %(txt)s or tabItem.item_code IN (select parent from `tabItem Barcode` where barcode LIKE %(txt)s)\n\t\t\t\tor tabItem.description LIKE %(txt)s)\n\t\t\t and `tabItem`.`name` in ('I-54') \n\t\torder by\n\t\t\tif(locate(%(_txt)s, name), locate(%(_txt)s, name), 99999),\n\t\t\tif(locate(%(_txt)s, item_name), locate(%(_txt)s, item_name), 99999),\n\t\t\tidx desc,\n\t\t\tname, item_name\n\t\tlimit %(start)s, %(page_len)s "
+        }
+      ]
+    },
+    {
+      "operation": "packing_search",
+      "trial": 2,
+      "ms": 12.239803999818832,
+      "result_count": 1,
+      "response_bytes": 229,
+      "queries": [
+        {
+          "ms": 2.2909470001195587,
+          "sql": "\n\t\tselect * from (\n\t\t\tselect `tabItem`.name as item_code, `tabItem`.item_name,\n\t\t\t\t`tabItem`.item_name as packing_name,\n\t\t\t\tcoalesce(`tabItem`.custom_barcode, '') as barcode,\n\t\t\t\t`tabItem`.stock_uom as uom, `tabItem`.stock_uom as packing_uom,\n\t\t\t\t1 as conversion_factor, '' as packing_id\n\t\t\tfrom `tabItem`\n\t\t\twhere `tabItem`.disabled = 0 and `tabItem`.is_purchase_item = 1\n\t\t\t\tand `tabItem`.has_variants = 0 \n\t\t\t\tand (`tabItem`.name like %(txt)s or (lower(coalesce(`tabItem`.item_name, '')) like %(word0)s escape '=')\n\t\t\t\t\tor `tabItem`.custom_barcode like %(txt)s)\n\t\t\tunion all\n\t\t\tselect `tabItem`.name, `tabItem`.item_name, p.packing_name,\n\t\t\t\tcoalesce(p.barcode, ''), p.uom, coalesce(nullif(p.packing_uom, ''), p.uom),\n\t\t\t\tp.conversion_factor, p.name\n\t\t\tfrom `tabItem` inner join `tabRetail Packing Detail` p\n\t\t\t\ton p.parent = `tabItem`.name and p.parenttype = 'Item'\n\t\t\twhere `tabItem`.disabled = 0 and `tabItem`.is_purchase_item = 1\n\t\t\t\tand `tabItem`.has_variants = 0 and coalesce(p.disabled, 0) = 0\n\t\t\t\tand p.conversion_factor > 0 and coalesce(p.uom, '') != '' \n\t\t\t\tand (`tabItem`.name like %(txt)s or (lower(coalesce(`tabItem`.item_name, '')) like %(word0)s escape '=')\n\t\t\t\t\tor `tabItem`.custom_barcode like %(txt)s or p.barcode like %(txt)s\n\t\t\t\t\tor (lower(coalesce(p.packing_name, '')) like %(packing_word0)s escape '=') or p.packing_uom like %(txt)s)\n\t\t) choices\n\t\torder by\n\t\t\tcase when barcode = %(exact)s then 0\n\t\t\t\twhen item_code = %(exact)s then 1\n\t\t\t\twhen item_name = %(exact)s then 2\n\t\t\t\twhen packing_name = %(exact)s then 3\n\t\t\t\twhen barcode like %(prefix)s then 4 else 5 end,\n\t\t\tcase when lower(item_name) = %(name_exact)s then 0\n\t\twhen lower(item_name) like %(name_prefix)s escape '=' then 1\n\t\twhen lower(item_name) like %(name_phrase)s escape '=' then 2\n\t\twhen (lower(item_name) like %(begin0)s escape '=' or lower(item_name) like %(boundary0)s escape '=') then 3 else 4 end,\n\t\tlength(item_name),\n\t\t\titem_name, item_code, conversion_factor, packing_id\n\t\tlimit %(batch_size)s offset %(start)s\n\t\t"
+        },
+        {
+          "ms": 0.8452219999526278,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 0.8276199998817901,
+          "sql": "SELECT `name` FROM `tabDocType` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 0.7841569999982312,
+          "sql": "SELECT DISTINCT COUNT(*) FROM `tabItem`"
+        },
+        {
+          "ms": 1.1860629999773664,
+          "sql": "select\n\t\t\ttabItem.name , item_name, item_group, customer_code, if(length(tabItem.description) > 40, \t\t\tconcat(substr(tabItem.description, 1, 40), \"...\"), description) as description\n\t\tfrom tabItem\n\t\twhere tabItem.docstatus < 2\n\t\t\tand tabItem.disabled=0\n\t\t\tand tabItem.has_variants=0\n\t\t\tand (tabItem.end_of_life > %(today)s or ifnull(tabItem.end_of_life, '0000-00-00')='0000-00-00')\n\t\t\tand (item_name like %(txt)s or description like %(txt)s or item_group like %(txt)s or customer_code like %(txt)s or name like %(txt)s or item_code like %(txt)s or tabItem.item_code IN (select parent from `tabItem Barcode` where barcode LIKE %(txt)s)\n\t\t\t\tor tabItem.description LIKE %(txt)s)\n\t\t\t and `tabItem`.`name` in ('I-54') \n\t\torder by\n\t\t\tif(locate(%(_txt)s, name), locate(%(_txt)s, name), 99999),\n\t\t\tif(locate(%(_txt)s, item_name), locate(%(_txt)s, item_name), 99999),\n\t\t\tidx desc,\n\t\t\tname, item_name\n\t\tlimit %(start)s, %(page_len)s "
+        }
+      ]
+    },
+    {
+      "operation": "exact_barcode",
+      "trial": 0,
+      "ms": 90.61027000007016,
+      "result_count": 4,
+      "response_bytes": 92,
+      "queries": [
+        {
+          "ms": 0.9916120000070805,
+          "sql": "SELECT `is_virtual` FROM `tabDocType` WHERE `name`=%(param1)s ORDER BY `modified` DESC LIMIT 1"
+        },
+        {
+          "ms": 2.032108000094013,
+          "sql": "SELECT `column_name` FROM `information_schema`.`columns` WHERE `table_name`=%(param1)s"
+        },
+        {
+          "ms": 1.0904010000558628,
+          "sql": "select `name`, `parent`, `uom`, `conversion_factor`, `disabled`\nfrom `tabRetail Packing Detail`\nwhere `tabRetail Packing Detail`.`barcode` = 'AJB123' and `tabRetail Packing Detail`.`parenttype` = 'Item'\n\n order by `tabRetail Packing Detail`.`modified` DESC\nlimit 2 offset 0"
+        },
+        {
+          "ms": 0.772326000060275,
+          "sql": "SELECT `module`,`custom`,`is_tree` FROM `tabDocType` WHERE `name`=%(param1)s ORDER BY `modified` DESC LIMIT 1"
+        },
+        {
+          "ms": 7.576771000003646,
+          "sql": "SELECT * FROM `tabItem` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 1.0468749999290594,
+          "sql": "SELECT `is_virtual` FROM `tabDocType` WHERE `name`=%(param1)s ORDER BY `modified` DESC LIMIT 1"
+        },
+        {
+          "ms": 2.1962109999549284,
+          "sql": "SELECT * FROM `tabUOM Conversion Detail` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 0.9874120000858966,
+          "sql": "SELECT `module`,`custom`,`is_tree` FROM `tabDocType` WHERE `name`=%(param1)s ORDER BY `modified` DESC LIMIT 1"
+        },
+        {
+          "ms": 1.0957879999295983,
+          "sql": "SELECT `is_virtual` FROM `tabDocType` WHERE `name`=%(param1)s ORDER BY `modified` DESC LIMIT 1"
+        },
+        {
+          "ms": 2.2151540001686953,
+          "sql": "SELECT * FROM `tabItem Barcode` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 1.0028340000189928,
+          "sql": "SELECT `module`,`custom`,`is_tree` FROM `tabDocType` WHERE `name`=%(param1)s ORDER BY `modified` DESC LIMIT 1"
+        },
+        {
+          "ms": 0.9774530001323001,
+          "sql": "SELECT `is_virtual` FROM `tabDocType` WHERE `name`=%(param1)s ORDER BY `modified` DESC LIMIT 1"
+        },
+        {
+          "ms": 1.8336360001285357,
+          "sql": "SELECT * FROM `tabItem Reorder` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 0.8438869999736198,
+          "sql": "SELECT `is_virtual` FROM `tabDocType` WHERE `name`=%(param1)s ORDER BY `modified` DESC LIMIT 1"
+        },
+        {
+          "ms": 1.5103250000265689,
+          "sql": "SELECT * FROM `tabItem Variant Attribute` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 0.874550999924395,
+          "sql": "SELECT `is_virtual` FROM `tabDocType` WHERE `name`=%(param1)s ORDER BY `modified` DESC LIMIT 1"
+        },
+        {
+          "ms": 2.114185999971596,
+          "sql": "SELECT * FROM `tabItem Default` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 1.200394000079541,
+          "sql": "SELECT `module`,`custom`,`is_tree` FROM `tabDocType` WHERE `name`=%(param1)s ORDER BY `modified` DESC LIMIT 1"
+        },
+        {
+          "ms": 0.8198379998702876,
+          "sql": "SELECT `is_virtual` FROM `tabDocType` WHERE `name`=%(param1)s ORDER BY `modified` DESC LIMIT 1"
+        },
+        {
+          "ms": 1.2153680002029432,
+          "sql": "SELECT * FROM `tabItem Supplier` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 0.9321049999471143,
+          "sql": "SELECT `is_virtual` FROM `tabDocType` WHERE `name`=%(param1)s ORDER BY `modified` DESC LIMIT 1"
+        },
+        {
+          "ms": 1.7831890002071304,
+          "sql": "SELECT * FROM `tabItem Customer Detail` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 0.8671489999869664,
+          "sql": "SELECT `is_virtual` FROM `tabDocType` WHERE `name`=%(param1)s ORDER BY `modified` DESC LIMIT 1"
+        },
+        {
+          "ms": 2.2625280000738712,
+          "sql": "SELECT * FROM `tabItem Tax` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 4.3632350000279985,
+          "sql": "SELECT * FROM `tabRetail Packing Detail` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 1.0909650000030524,
+          "sql": "SELECT `module`,`custom`,`is_tree` FROM `tabDocType` WHERE `name`=%(param1)s ORDER BY `modified` DESC LIMIT 1"
+        }
+      ]
+    },
+    {
+      "operation": "exact_barcode",
+      "trial": 1,
+      "ms": 38.927225999941584,
+      "result_count": 4,
+      "response_bytes": 92,
+      "queries": [
+        {
+          "ms": 1.3574409999819181,
+          "sql": "select `name`, `parent`, `uom`, `conversion_factor`, `disabled`\nfrom `tabRetail Packing Detail`\nwhere `tabRetail Packing Detail`.`barcode` = 'AJB123' and `tabRetail Packing Detail`.`parenttype` = 'Item'\n\n order by `tabRetail Packing Detail`.`modified` DESC\nlimit 2 offset 0"
+        },
+        {
+          "ms": 6.4339010000367125,
+          "sql": "SELECT * FROM `tabItem` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 1.7461770000863908,
+          "sql": "SELECT * FROM `tabUOM Conversion Detail` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 2.019317000076626,
+          "sql": "SELECT * FROM `tabItem Barcode` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 1.733938999905149,
+          "sql": "SELECT * FROM `tabItem Reorder` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 2.1361550000165153,
+          "sql": "SELECT * FROM `tabItem Variant Attribute` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 2.5226440000096773,
+          "sql": "SELECT * FROM `tabItem Default` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 1.6173609999441396,
+          "sql": "SELECT * FROM `tabItem Supplier` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 1.497981000056825,
+          "sql": "SELECT * FROM `tabItem Customer Detail` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 1.2475590001486125,
+          "sql": "SELECT * FROM `tabItem Tax` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 2.085540000052788,
+          "sql": "SELECT * FROM `tabRetail Packing Detail` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        }
+      ]
+    },
+    {
+      "operation": "exact_barcode",
+      "trial": 2,
+      "ms": 32.00122899988855,
+      "result_count": 4,
+      "response_bytes": 92,
+      "queries": [
+        {
+          "ms": 0.8450249999896187,
+          "sql": "select `name`, `parent`, `uom`, `conversion_factor`, `disabled`\nfrom `tabRetail Packing Detail`\nwhere `tabRetail Packing Detail`.`barcode` = 'AJB123' and `tabRetail Packing Detail`.`parenttype` = 'Item'\n\n order by `tabRetail Packing Detail`.`modified` DESC\nlimit 2 offset 0"
+        },
+        {
+          "ms": 4.059449000124005,
+          "sql": "SELECT * FROM `tabItem` WHERE `name`=%(param1)s LIMIT 1"
+        },
+        {
+          "ms": 1.1835709999559185,
+          "sql": "SELECT * FROM `tabUOM Conversion Detail` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 1.310683000156132,
+          "sql": "SELECT * FROM `tabItem Barcode` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 1.6046159998950316,
+          "sql": "SELECT * FROM `tabItem Reorder` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 1.8314389999432024,
+          "sql": "SELECT * FROM `tabItem Variant Attribute` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 2.0755840000674652,
+          "sql": "SELECT * FROM `tabItem Default` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 1.2972909999007243,
+          "sql": "SELECT * FROM `tabItem Supplier` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 1.3284419999308739,
+          "sql": "SELECT * FROM `tabItem Customer Detail` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 1.4324279998163547,
+          "sql": "SELECT * FROM `tabItem Tax` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        },
+        {
+          "ms": 3.361535000067306,
+          "sql": "SELECT * FROM `tabRetail Packing Detail` WHERE `parent`=%(param1)s AND `parenttype`=%(param2)s AND `parentfield`=%(param3)s ORDER BY `idx` ASC"
+        }
+      ]
+    }
+  ]
+}

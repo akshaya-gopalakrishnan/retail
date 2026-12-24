@@ -1,0 +1,10 @@
+{
+  "site": "https://total.celestial.it.com",
+  "asset": "/assets/retail/dist/js/retail_desk.bundle.VTUZMBZK.js",
+  "bytes": 306314,
+  "sha256": "4ae7f7365db119c4027de79be86bdddbebec3c9598d1db85a2d93936c9cc5af3",
+  "generic_error": false,
+  "prepared_vat": false,
+  "local_asset": "retail_desk.bundle.ECKWJNQM.js",
+  "qualification": "Public served asset only, no authentication or server source access"
+}

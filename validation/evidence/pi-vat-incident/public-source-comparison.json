@@ -1,0 +1,34 @@
+[
+  {
+    "file": "purchase_invoice_item_panel.js",
+    "total_sha256": "51aa2c0f431a2955edad6b58815bcb3002823ee4370dfd472eeff1d6b3902138",
+    "local_sha256": "26be6565eb11e06b8cc2ed2a7e6fb6c14ff8d2b19f3f9db0bf9d4447ed2091a3",
+    "same": false,
+    "total_bytes": 60833,
+    "local_bytes": 66371
+  },
+  {
+    "file": "transaction_items.js",
+    "total_sha256": "c491062080f777b5f810a36fec3daaff5d17b3bea26efac65a0faee0e6a23e65",
+    "local_sha256": "958b6fdbc7a3dc7a2d0b5e3c606b7ea0c279555ea091af2cf346b21b9dd6c73f",
+    "same": false,
+    "total_bytes": 54917,
+    "local_bytes": 55674
+  },
+  {
+    "file": "purchase_history.js",
+    "total_sha256": "6fed294c995a6d1c7d11c465f7c5e767a8b80131eb556c6acdbf7315dc7a66bf",
+    "local_sha256": "b952002ecc8397b4e4a66a6d5e1b6f8026755e5a817fb8d770f516515914e94b",
+    "same": false,
+    "total_bytes": 16938,
+    "local_bytes": 16999
+  },
+  {
+    "file": "purchase_packing_search.js",
+    "total_sha256": "4ed39660a42f5e1aa6beda440c3299e46a3ff4446d3a50ef2857e21092ea1fd1",
+    "local_sha256": "a37ec346e0f974b59195d2fe5bc0cfa6fe9607f0c96bb1b3e2ecccdec8ef2629",
+    "same": false,
+    "total_bytes": 38792,
+    "local_bytes": 41853
+  }
+]

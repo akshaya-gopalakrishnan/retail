@@ -31,6 +31,48 @@
 		control.__retail_packing_search = true;
 		control.__retail_select_packing = select;
 		const awesome = control.awesomplete;
+		const stockEnabled = () => control.frm?.doc?.doctype === "Sales Invoice";
+		const warehouse = () => control.doc?.warehouse || control.frm?.doc?.set_warehouse || control.frm?.doc?.custom_van_warehouse || "";
+		let stockVersion = 0;
+		let stockCache = {}, stockContext = "";
+		let stockWatch;
+		async function loadStock(rows, version) {
+			if (!stockEnabled()) return;
+			const wh = warehouse(), token = ++stockVersion;
+			const context = `${control.$input.val()}\n${wh}`;
+			if (context !== stockContext) { stockCache = {}; stockContext = context; }
+			clearInterval(stockWatch);
+			stockWatch = setInterval(() => {
+				if (version !== request || !awesome.opened || !control.$input.is(":focus")) { clearInterval(stockWatch); return; }
+				if (wh !== warehouse()) {
+					$(awesome.ul).find("[data-retail-stock-index]").text("…");
+					void loadStock(rows, version);
+				}
+			}, 100);
+			const cells = () => $(awesome.ul).find("[data-retail-stock-index]");
+			const valid = () => version === request && token === stockVersion && wh === warehouse() && control.$input.is(":focus");
+			if (!wh) { cells().text(__("Select warehouse")); return; }
+			try {
+				const codes = [...new Set(rows.map(row => row.item_code))].filter(code => !Object.hasOwn(stockCache, code));
+				const message = {...stockCache};
+				for (let offset = 0; offset < codes.length; offset += 50) {
+					const response = await frappe.call({method: "retail.domains.purchase.packing_search.stock_quantities",
+						args: {item_codes: codes.slice(offset, offset + 50), warehouse: wh}, no_spinner: true});
+					if (!valid()) return;
+					Object.assign(message, response.message || {});
+				}
+				if (!valid()) return;
+				stockCache = message;
+				cells().each(function () {
+					const row = rows[Number(this.dataset.retailStockIndex)], qty = message[row.item_code];
+					const factor = Number(row.conversion_factor);
+					this.textContent = !Object.hasOwn(message, row.item_code) ? __("Unavailable") : qty == null ? "—" : factor > 0
+						? format_number(Number(qty) / factor, null, frappe.boot.sysdefaults.float_precision || 3) : __("Unavailable");
+					this.title = qty == null ? __("No stock balance")
+						: `${__("Warehouse stock in this row's UOM; snapshot, before reservations")}: ${wh}`;
+				});
+			} catch (error) { if (valid()) cells().text(__("Unavailable")); }
+		}
 		$(awesome.ul).addClass("retail-packing-results");
 		awesome.item = function (item, _value, index) {
 			const result = this.get_item(item.value);
@@ -40,9 +82,15 @@
 				choice.item_name, choice.packing_name || choice.item_name,
 				choice.barcode, choice.packing_uom, choice.conversion_factor,
 			])).attr("title", choice.item_code);
+			if (stockEnabled()) {
+				option.find(".retail-packing-cells").addClass("retail-packing-stock")
+					.append($("<span>").attr("data-retail-stock-index", index).text("…"));
+			}
 			if (index === 0) $("<div class='retail-packing-heading'>").html(columns([
 				__("Item Name"), __("Packing Name"), __("Barcode"), __("UOM"), __("UOM Factor"),
 			])).on("mousedown click", event => { event.preventDefault(); event.stopPropagation(); }).prependTo(option);
+			if (stockEnabled() && index === 0) option.find(".retail-packing-heading .retail-packing-cells")
+				.addClass("retail-packing-stock").append($("<span>").text(__("Stock Qty")));
 			return option.get(0);
 		};
 		let request = 0;
@@ -50,6 +98,7 @@
 		const pageSize = 20;
 		async function loadPage(txt, args, version, existing = []) {
 			try {
+				if (!existing.length) { stockCache = {}; stockContext = ""; }
 				const {message} = await frappe.call({
 					method: "retail.domains.purchase.packing_search.search", args: {
 						txt, start: existing.length, page_length: pageSize + 1,
@@ -78,6 +127,8 @@
 				choices.push(...standardOptions(control, args));
 				awesome.maxItems = choices.length;
 				awesome.list = choices;
+				// Render first; quantities never block selection or rebuild the options.
+				void loadStock(allRows, version);
 			} catch (error) {
 				if (version === request) awesome.close();
 				console.error(error);
@@ -776,6 +827,7 @@
 			body .awesomplete > ul.retail-packing-results > li:hover { background: #c6ddf6 !important; color: #102a43 !important; }
 			.retail-packing-cells { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.5fr) minmax(0, 1.2fr) minmax(0, .7fr) minmax(0, .6fr); gap: 6px; padding: 4px; }
 			.retail-packing-cells > span { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+			.retail-packing-cells.retail-packing-stock { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.5fr) minmax(0, 1.2fr) minmax(0, .7fr) minmax(0, .6fr) minmax(0, .9fr); }
 			.retail-packing-heading { background: var(--fg-color); color: var(--text-color); font-weight: 600; border-bottom: 1px solid var(--border-color); }
 		`).appendTo(document.head);
 	}

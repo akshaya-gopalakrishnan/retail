@@ -46,6 +46,19 @@ class TestSidebarPermissions(unittest.TestCase):
         with self.assertRaises(frappe.PermissionError):
             access.guard_request()
 
+    def test_item_barcode_flags_without_settings_menu(self):
+        item_entries = access.target_entries("doctype", "Item")
+        self.select(*(entry["workspace"] for entry in item_entries))
+        frappe.form_dict.cmd = "retail.retail_app.doctype.retail_settings.retail_settings.get_barcode_settings"
+        access.guard_request()
+        self.native.return_value = False
+        with self.assertRaises(frappe.PermissionError):
+            access.guard_request()
+        self.native.return_value = True
+        self.select()
+        with self.assertRaises(frappe.PermissionError):
+            access.guard_request()
+
     def test_own_profile_without_user_list(self):
         self.select()
         user = frappe.session.user
@@ -88,7 +101,7 @@ class TestSidebarPermissions(unittest.TestCase):
             "Sales": ["Customers", "Quotations", "Sales Orders", "Sales Invoices", "Sales Returns", "Delivery Notes"],
             "Purchases": ["Suppliers", "Request for Quotations", "Supplier Quotations", "Purchase Orders", "Purchase Receipts", "Purchase Invoices", "Purchase Returns", "Material Requests"],
             "Stocks": ["Warehouses", "Stock Adjustments", "Stock Take", "Serials & Batches", "Stock Status", "Product Conversion"],
-            "Accounts": ["Bank Accounts", "Payments", "Taxes", "Journal Entries", "Accounts Receivable", "Accounts Payable"],
+            "Accounts": ["Bank Accounts", "Payments", "Taxes", "Journal Entries", "Expenses", "Expense Heads", "Accounts Receivable", "Accounts Payable"],
             "Manufacturing": ["BOM", "Production Plan", "Work Orders", "Job Cards", "Stock Entries", "Quality Inspection", "Reports", "Setup"],
             "POS": ["POS Invoices", "POS Profiles", "POS Counters", "POS Cashier Shifts", "POS Counter Sessions", "POS Opening Entries", "POS Closing Entries", "POS Branch Day Closings", "POS Sync Logs", "POS Reports"],
             "Restaurant": ["Table Location", "Tables"],

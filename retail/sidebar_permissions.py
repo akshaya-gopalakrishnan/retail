@@ -527,6 +527,12 @@ def guard_request():
         from retail.sidebar_services import authorize_service
         if authorize_service(command, form):
             return
+    # Item forms need these flags without access to the settings editor.
+    if command == "retail.retail_app.doctype.retail_settings.retail_settings.get_barcode_settings":
+        require_target("doctype", "Item")
+        if not (frappe.has_permission("Item", "create") or frappe.has_permission("Item", "write")):
+            deny()
+        return
     # Controller read helpers retain native read requirements. Return factories
     # must also authorize the return capability before exposing a return draft.
     for entry in entries():

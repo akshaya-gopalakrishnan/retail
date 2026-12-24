@@ -754,5 +754,13 @@
     "Form",
     "Retail Settings",
     "Retail Settings"
+  ],
+  "Expenses": [
+    "List",
+    "Retail Expense Entry"
+  ],
+  "Expense Heads": [
+    "List",
+    "Retail Expense Head"
   ]
 }

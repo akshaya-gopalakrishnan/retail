@@ -1,0 +1,470 @@
+{
+  "results": [
+    {
+      "doctype": "Purchase Invoice",
+      "scenario": "plain",
+      "previewMs": 83,
+      "commitMs": 115,
+      "before": 0,
+      "rows": [
+        {
+          "item": "I-54",
+          "qty": 1,
+          "rate": 285.71,
+          "amount": 285.71,
+          "stock_qty": 10,
+          "factor": 10,
+          "vat": 14.29,
+          "incl": 300
+        }
+      ],
+      "requests": [],
+      "total": 300
+    },
+    {
+      "doctype": "Purchase Invoice",
+      "scenario": "repeat",
+      "previewMs": 64,
+      "commitMs": 64,
+      "before": 1,
+      "rows": [
+        {
+          "item": "I-54",
+          "qty": 2,
+          "rate": 285.71,
+          "amount": 571.42,
+          "stock_qty": 20,
+          "factor": 10,
+          "vat": 28.57,
+          "incl": 300
+        }
+      ],
+      "requests": [],
+      "total": 599.99
+    },
+    {
+      "doctype": "Purchase Invoice",
+      "scenario": "edit",
+      "previewMs": 12,
+      "commitMs": 105,
+      "before": 2,
+      "rows": [
+        {
+          "item": "I-54",
+          "qty": 4,
+          "rate": 285.71,
+          "amount": 1142.84,
+          "stock_qty": 40,
+          "factor": 10,
+          "vat": 57.14,
+          "incl": 300
+        }
+      ],
+      "requests": [],
+      "total": 1199.98
+    },
+    {
+      "doctype": "Purchase Invoice",
+      "scenario": "manual",
+      "previewMs": 98,
+      "commitMs": 110,
+      "before": 4,
+      "rows": [
+        {
+          "item": "I-54",
+          "qty": 6,
+          "rate": 20,
+          "amount": 120,
+          "stock_qty": 60,
+          "factor": 10,
+          "vat": 6,
+          "incl": 21
+        }
+      ],
+      "requests": [
+        "/api/method/erpnext.stock.get_item_details.get_item_tax_template"
+      ],
+      "total": 126
+    },
+    {
+      "doctype": "Purchase Invoice",
+      "scenario": "missing-bundle",
+      "previewMs": 100,
+      "commitMs": 82,
+      "before": 6,
+      "rows": [
+        {
+          "item": "I-54",
+          "qty": 7,
+          "rate": 20,
+          "amount": 140,
+          "stock_qty": 70,
+          "factor": 10,
+          "vat": 7,
+          "incl": 21
+        }
+      ],
+      "requests": [
+        "/api/method/retail.domains.transactions.vat.get_transaction_vat_tax_rows"
+      ],
+      "total": 147
+    },
+    {
+      "doctype": "Purchase Invoice",
+      "scenario": "changed-rows",
+      "previewMs": 69,
+      "commitMs": 108,
+      "before": 7,
+      "rows": [
+        {
+          "item": "I-54",
+          "qty": 8,
+          "rate": 20,
+          "amount": 160,
+          "stock_qty": 80,
+          "factor": 10,
+          "vat": 8,
+          "incl": 21
+        }
+      ],
+      "requests": [
+        "/api/method/retail.domains.transactions.vat.get_transaction_vat_tax_rows"
+      ],
+      "total": 168
+    },
+    {
+      "doctype": "Purchase Invoice",
+      "scenario": "changed-header",
+      "previewMs": 71,
+      "commitMs": 120,
+      "before": 8,
+      "rows": [
+        {
+          "item": "I-54",
+          "qty": 9,
+          "rate": 20,
+          "amount": 180,
+          "stock_qty": 90,
+          "factor": 10,
+          "vat": 9,
+          "incl": 21
+        }
+      ],
+      "requests": [
+        "/api/method/retail.domains.purchase.line_fill.fill_line"
+      ],
+      "total": 189
+    },
+    {
+      "doctype": "Purchase Receipt",
+      "scenario": "plain",
+      "previewMs": 73,
+      "commitMs": 82,
+      "before": 0,
+      "rows": [
+        {
+          "item": "I-54",
+          "qty": 1,
+          "rate": 285.71,
+          "amount": 285.71,
+          "stock_qty": 10,
+          "factor": 10,
+          "vat": 14.29,
+          "incl": 300
+        }
+      ],
+      "requests": [],
+      "total": 300
+    },
+    {
+      "doctype": "Purchase Receipt",
+      "scenario": "repeat",
+      "previewMs": 109,
+      "commitMs": 57,
+      "before": 1,
+      "rows": [
+        {
+          "item": "I-54",
+          "qty": 2,
+          "rate": 285.71,
+          "amount": 571.42,
+          "stock_qty": 20,
+          "factor": 10,
+          "vat": 28.57,
+          "incl": 300
+        }
+      ],
+      "requests": [],
+      "total": 599.99
+    },
+    {
+      "doctype": "Purchase Receipt",
+      "scenario": "edit",
+      "previewMs": 11,
+      "commitMs": 94,
+      "before": 2,
+      "rows": [
+        {
+          "item": "I-54",
+          "qty": 4,
+          "rate": 285.71,
+          "amount": 1142.84,
+          "stock_qty": 40,
+          "factor": 10,
+          "vat": 57.14,
+          "incl": 300
+        }
+      ],
+      "requests": [],
+      "total": 1199.98
+    },
+    {
+      "doctype": "Purchase Receipt",
+      "scenario": "manual",
+      "previewMs": 80,
+      "commitMs": 100,
+      "before": 4,
+      "rows": [
+        {
+          "item": "I-54",
+          "qty": 6,
+          "rate": 20,
+          "amount": 120,
+          "stock_qty": 60,
+          "factor": 10,
+          "vat": 6,
+          "incl": 21
+        }
+      ],
+      "requests": [
+        "/api/method/erpnext.stock.get_item_details.get_item_tax_template"
+      ],
+      "total": 126
+    },
+    {
+      "doctype": "Purchase Receipt",
+      "scenario": "missing-bundle",
+      "previewMs": 73,
+      "commitMs": 71,
+      "before": 6,
+      "rows": [
+        {
+          "item": "I-54",
+          "qty": 7,
+          "rate": 20,
+          "amount": 140,
+          "stock_qty": 70,
+          "factor": 10,
+          "vat": 7,
+          "incl": 21
+        }
+      ],
+      "requests": [
+        "/api/method/retail.domains.transactions.vat.get_transaction_vat_tax_rows"
+      ],
+      "total": 147
+    },
+    {
+      "doctype": "Purchase Receipt",
+      "scenario": "changed-rows",
+      "previewMs": 69,
+      "commitMs": 124,
+      "before": 7,
+      "rows": [
+        {
+          "item": "I-54",
+          "qty": 8,
+          "rate": 20,
+          "amount": 160,
+          "stock_qty": 80,
+          "factor": 10,
+          "vat": 8,
+          "incl": 21
+        }
+      ],
+      "requests": [
+        "/api/method/retail.domains.transactions.vat.get_transaction_vat_tax_rows"
+      ],
+      "total": 168
+    },
+    {
+      "doctype": "Purchase Receipt",
+      "scenario": "changed-header",
+      "previewMs": 70,
+      "commitMs": 125,
+      "before": 8,
+      "rows": [
+        {
+          "item": "I-54",
+          "qty": 9,
+          "rate": 20,
+          "amount": 180,
+          "stock_qty": 90,
+          "factor": 10,
+          "vat": 9,
+          "incl": 21
+        }
+      ],
+      "requests": [
+        "/api/method/retail.domains.purchase.line_fill.fill_line"
+      ],
+      "total": 189
+    },
+    {
+      "doctype": "Purchase Order",
+      "scenario": "plain",
+      "previewMs": 77,
+      "commitMs": 74,
+      "before": 0,
+      "rows": [
+        {
+          "item": "I-54",
+          "qty": 1,
+          "rate": 285.71,
+          "amount": 285.71,
+          "stock_qty": 10,
+          "factor": 10,
+          "vat": 14.29,
+          "incl": 300
+        }
+      ],
+      "requests": [],
+      "total": 300
+    },
+    {
+      "doctype": "Purchase Order",
+      "scenario": "repeat",
+      "previewMs": 63,
+      "commitMs": 69,
+      "before": 1,
+      "rows": [
+        {
+          "item": "I-54",
+          "qty": 2,
+          "rate": 285.71,
+          "amount": 571.42,
+          "stock_qty": 20,
+          "factor": 10,
+          "vat": 28.57,
+          "incl": 300
+        }
+      ],
+      "requests": [],
+      "total": 599.99
+    },
+    {
+      "doctype": "Purchase Order",
+      "scenario": "edit",
+      "previewMs": 12,
+      "commitMs": 83,
+      "before": 2,
+      "rows": [
+        {
+          "item": "I-54",
+          "qty": 4,
+          "rate": 285.71,
+          "amount": 1142.84,
+          "stock_qty": 40,
+          "factor": 10,
+          "vat": 57.14,
+          "incl": 300
+        }
+      ],
+      "requests": [],
+      "total": 1199.98
+    },
+    {
+      "doctype": "Purchase Order",
+      "scenario": "manual",
+      "previewMs": 77,
+      "commitMs": 157,
+      "before": 4,
+      "rows": [
+        {
+          "item": "I-54",
+          "qty": 6,
+          "rate": 20,
+          "amount": 120,
+          "stock_qty": 60,
+          "factor": 10,
+          "vat": 6,
+          "incl": 21
+        }
+      ],
+      "requests": [
+        "/api/method/erpnext.stock.get_item_details.get_item_tax_template"
+      ],
+      "total": 126
+    },
+    {
+      "doctype": "Purchase Order",
+      "scenario": "missing-bundle",
+      "previewMs": 72,
+      "commitMs": 97,
+      "before": 6,
+      "rows": [
+        {
+          "item": "I-54",
+          "qty": 7,
+          "rate": 20,
+          "amount": 140,
+          "stock_qty": 70,
+          "factor": 10,
+          "vat": 7,
+          "incl": 21
+        }
+      ],
+      "requests": [
+        "/api/method/retail.domains.transactions.vat.get_transaction_vat_tax_rows"
+      ],
+      "total": 147
+    },
+    {
+      "doctype": "Purchase Order",
+      "scenario": "changed-rows",
+      "previewMs": 63,
+      "commitMs": 113,
+      "before": 7,
+      "rows": [
+        {
+          "item": "I-54",
+          "qty": 8,
+          "rate": 20,
+          "amount": 160,
+          "stock_qty": 80,
+          "factor": 10,
+          "vat": 8,
+          "incl": 21
+        }
+      ],
+      "requests": [
+        "/api/method/retail.domains.transactions.vat.get_transaction_vat_tax_rows"
+      ],
+      "total": 168
+    },
+    {
+      "doctype": "Purchase Order",
+      "scenario": "changed-header",
+      "previewMs": 70,
+      "commitMs": 147,
+      "before": 8,
+      "rows": [
+        {
+          "item": "I-54",
+          "qty": 9,
+          "rate": 20,
+          "amount": 180,
+          "stock_qty": 90,
+          "factor": 10,
+          "vat": 9,
+          "incl": 21
+        }
+      ],
+      "requests": [
+        "/api/method/retail.domains.purchase.line_fill.fill_line"
+      ],
+      "total": 189
+    }
+  ],
+  "errors": []
+}
