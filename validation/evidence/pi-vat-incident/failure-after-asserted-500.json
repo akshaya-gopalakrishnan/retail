@@ -1,0 +1,140 @@
+{
+  "qualification": "Injected HTTP 500 in local Chromium; not client root-cause evidence",
+  "results": [
+    {
+      "failed": {
+        "mode": "new",
+        "ms": 133.5,
+        "error": "ValidationError: INJECTED local VAT failure; not a Total traceback",
+        "rows": [],
+        "hasDraft": true,
+        "dirty": [
+          "custom_upd_sell_price"
+        ],
+        "name": null,
+        "total": 0
+      },
+      "retry": {
+        "ms": 78.5,
+        "error": "",
+        "rows": [
+          {
+            "item": "I-98",
+            "qty": 1,
+            "rate": 10,
+            "amount": 10
+          }
+        ],
+        "hasDraft": false,
+        "dirty": [],
+        "total": 10.5
+      }
+    },
+    {
+      "failed": {
+        "mode": "merge",
+        "ms": 77.8000000002794,
+        "error": "ValidationError: INJECTED local VAT failure; not a Total traceback",
+        "rows": [
+          {
+            "item": "I-98",
+            "qty": 1,
+            "rate": 10,
+            "amount": 10
+          }
+        ],
+        "hasDraft": true,
+        "dirty": [
+          "qty",
+          "custom_upd_sell_price"
+        ],
+        "name": null,
+        "total": 10.5
+      },
+      "retry": {
+        "ms": 64.60000000009313,
+        "error": "",
+        "rows": [
+          {
+            "item": "I-98",
+            "qty": 3,
+            "rate": 10,
+            "amount": 30
+          }
+        ],
+        "hasDraft": false,
+        "dirty": [],
+        "total": 31.5
+      }
+    },
+    {
+      "failed": {
+        "mode": "edit",
+        "ms": 96.70000000018626,
+        "error": "ValidationError: INJECTED local VAT failure; not a Total traceback",
+        "rows": [
+          {
+            "item": "I-98",
+            "qty": 1,
+            "rate": 10,
+            "amount": 10
+          }
+        ],
+        "hasDraft": false,
+        "dirty": [
+          "qty"
+        ],
+        "name": "new-purchase-invoice-item-dghmanqbdc",
+        "total": 10.5
+      },
+      "retry": {
+        "ms": 118.40000000037253,
+        "error": "",
+        "rows": [
+          {
+            "item": "I-98",
+            "qty": 4,
+            "rate": 10,
+            "amount": 40
+          }
+        ],
+        "hasDraft": false,
+        "dirty": [],
+        "total": 42
+      }
+    }
+  ],
+  "intercepted": [
+    {
+      "url": "http://retail-test.localhost:34743/api/method/retail.domains.transactions.vat.get_transaction_vat_tax_rows",
+      "bytes": 6877,
+      "injected": true
+    },
+    {
+      "url": "http://retail-test.localhost:34743/api/method/retail.domains.transactions.vat.get_transaction_vat_tax_rows",
+      "bytes": 6877,
+      "injected": false
+    },
+    {
+      "url": "http://retail-test.localhost:34743/api/method/retail.domains.transactions.vat.get_transaction_vat_tax_rows",
+      "bytes": 8027,
+      "injected": true
+    },
+    {
+      "url": "http://retail-test.localhost:34743/api/method/retail.domains.transactions.vat.get_transaction_vat_tax_rows",
+      "bytes": 7983,
+      "injected": false
+    },
+    {
+      "url": "http://retail-test.localhost:34743/api/method/retail.domains.transactions.vat.get_transaction_vat_tax_rows",
+      "bytes": 8193,
+      "injected": true
+    },
+    {
+      "url": "http://retail-test.localhost:34743/api/method/retail.domains.transactions.vat.get_transaction_vat_tax_rows",
+      "bytes": 8149,
+      "injected": false
+    }
+  ],
+  "errors": []
+}

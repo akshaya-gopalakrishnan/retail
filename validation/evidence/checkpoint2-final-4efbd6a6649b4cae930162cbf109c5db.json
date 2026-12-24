@@ -1,0 +1,17 @@
+{
+  "unchanged": true,
+  "changes": [],
+  "repositories": 6,
+  "files": 10034,
+  "retail_source_hashes_at_checkpoint": {
+    "retail/financial_readiness.py": "0b49cd863253396d1fbef40b83a20a6898d0b89b628d04ae34f76ba05368dc58",
+    "retail/mobile_list_paging.py": "68cf9a4935cc054cf362d8e73d78fb3e458e8eb3dc2e7aa40a60e340387118a5",
+    "retail/api/van_sales_lists.py": "027188a67ea9b5a39aba15619dc066a7d685e0d7a33120ec49e064b091134d78",
+    "retail/public/js/forms/purchase_invoice_item_panel.js": "0e76c3b897a7f0b3cd9e185b3e2951d61e016c3aee7bb8421d0d1f9d91289ab3",
+    "retail/retail_app/report/company_monthly_sales/company_monthly_sales.py": "0de4770acf9f0f4df498d88d8423a79bc8e80d0ccd0fc06d0d1619994301e4af",
+    "retail/retail_app/report/company_monthly_sales/company_monthly_sales.json": "a3bd3fccf5c4c622cbc699cc6a0c86dbb8aec59d824087b9dd3ddd26977ba0d0",
+    "retail/retail_app/report/company_monthly_sales/company_monthly_sales.js": "a11aa32557102489dc6a045120ce0e284499d93a0137244dc0ccff4ee1bb6afa"
+  },
+  "existing_panel_user_change_preserved": true,
+  "manifest_scope": "Core and third-party tracked/nonignored source, status, HEAD and index; ignored caches/build files excluded"
+}

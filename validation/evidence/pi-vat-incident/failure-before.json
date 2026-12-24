@@ -1,0 +1,147 @@
+{
+  "qualification": "Injected HTTP 500 in local Chromium; not client root-cause evidence",
+  "results": [
+    {
+      "failed": {
+        "mode": "new",
+        "ms": 119.8000000002794,
+        "error": "Internal Server Error",
+        "rows": [
+          {
+            "item": "I-98",
+            "qty": 1,
+            "rate": 10,
+            "amount": 10
+          }
+        ],
+        "hasDraft": false,
+        "dirty": [
+          "custom_upd_sell_price",
+          "qty"
+        ],
+        "name": "new-purchase-invoice-item-stfvdsjkhm",
+        "total": 10
+      },
+      "retry": {
+        "ms": 84.39999999990687,
+        "error": "",
+        "rows": [
+          {
+            "item": "I-98",
+            "qty": 1,
+            "rate": 10,
+            "amount": 10
+          }
+        ],
+        "hasDraft": false,
+        "dirty": [],
+        "total": 10.5
+      }
+    },
+    {
+      "failed": {
+        "mode": "merge",
+        "ms": 47.700000000186265,
+        "error": "Internal Server Error",
+        "rows": [
+          {
+            "item": "I-98",
+            "qty": 3,
+            "rate": 10,
+            "amount": 30
+          }
+        ],
+        "hasDraft": false,
+        "dirty": [
+          "custom_upd_sell_price"
+        ],
+        "name": "new-purchase-invoice-item-btxlnwnpda",
+        "total": 31.5
+      },
+      "retry": {
+        "ms": 108.5,
+        "error": "",
+        "rows": [
+          {
+            "item": "I-98",
+            "qty": 2,
+            "rate": 10,
+            "amount": 20
+          }
+        ],
+        "hasDraft": false,
+        "dirty": [],
+        "total": 21
+      }
+    },
+    {
+      "failed": {
+        "mode": "edit",
+        "ms": 46,
+        "error": "Internal Server Error",
+        "rows": [
+          {
+            "item": "I-98",
+            "qty": 4,
+            "rate": 10,
+            "amount": 40
+          }
+        ],
+        "hasDraft": false,
+        "dirty": [
+          "qty"
+        ],
+        "name": "new-purchase-invoice-item-qmnnizzefh",
+        "total": 42
+      },
+      "retry": {
+        "ms": 102.3000000002794,
+        "error": "",
+        "rows": [
+          {
+            "item": "I-98",
+            "qty": 4,
+            "rate": 2.5,
+            "amount": 10
+          }
+        ],
+        "hasDraft": false,
+        "dirty": [],
+        "total": 10.5
+      }
+    }
+  ],
+  "intercepted": [
+    {
+      "url": "http://retail-test.localhost:40453/api/method/retail.domains.transactions.vat.get_transaction_vat_tax_rows",
+      "bytes": 6877,
+      "injected": true
+    },
+    {
+      "url": "http://retail-test.localhost:40453/api/method/retail.domains.transactions.vat.get_transaction_vat_tax_rows",
+      "bytes": 6877,
+      "injected": false
+    },
+    {
+      "url": "http://retail-test.localhost:40453/api/method/retail.domains.transactions.vat.get_transaction_vat_tax_rows",
+      "bytes": 8027,
+      "injected": true
+    },
+    {
+      "url": "http://retail-test.localhost:40453/api/method/retail.domains.transactions.vat.get_transaction_vat_tax_rows",
+      "bytes": 8193,
+      "injected": false
+    },
+    {
+      "url": "http://retail-test.localhost:40453/api/method/retail.domains.transactions.vat.get_transaction_vat_tax_rows",
+      "bytes": 8193,
+      "injected": true
+    },
+    {
+      "url": "http://retail-test.localhost:40453/api/method/retail.domains.transactions.vat.get_transaction_vat_tax_rows",
+      "bytes": 8366,
+      "injected": false
+    }
+  ],
+  "errors": []
+}

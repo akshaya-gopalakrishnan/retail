@@ -1,0 +1,25 @@
+{
+ "doctype": "Workspace",
+ "name": "Expenses",
+ "title": "Expenses",
+ "label": "Expenses",
+ "module": "Retail-app",
+ "parent_page": "Accounts",
+ "public": 1,
+ "is_hidden": 0,
+ "sequence_id": 52.1,
+ "roles": [],
+ "links": [],
+ "charts": [],
+ "shortcuts": [],
+ "number_cards": [],
+ "custom_blocks": [],
+ "quick_lists": [
+  {
+   "document_type": "Retail Expense Entry",
+   "label": "Expenses",
+   "quick_list_filter": "[]"
+  }
+ ],
+ "content": "[{\"id\": \"expenses_header\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\">Expenses</span>\", \"col\": 12}}, {\"id\": \"expenses_list\", \"type\": \"quick_list\", \"data\": {\"quick_list_name\": \"Expenses\", \"col\": 12}}]"
+}

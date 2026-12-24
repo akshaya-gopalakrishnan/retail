@@ -1,0 +1,108 @@
+{
+  "site": "retail-test.localhost",
+  "qualification": "Ordinary local fixture; not Total catalogue/history or deployed server proof",
+  "results": [
+    {
+      "count": 0,
+      "ms": 3.2294929997078725,
+      "ok": true,
+      "tax_rows": [],
+      "rate_rows": 0
+    },
+    {
+      "count": 1,
+      "ms": 4.208019000088825,
+      "ok": true,
+      "tax_rows": [
+        {
+          "charge_type": "On Net Total",
+          "account_head": "VAT 5% - N",
+          "description": "Purchase Tax [VAT 5% - N]",
+          "category": "Total",
+          "add_deduct_tax": "Add",
+          "included_in_print_rate": 0,
+          "rate": 5.0,
+          "cost_center": null
+        }
+      ],
+      "rate_rows": 1
+    },
+    {
+      "count": 50,
+      "ms": 9.112560999710695,
+      "ok": true,
+      "tax_rows": [
+        {
+          "charge_type": "On Net Total",
+          "account_head": "VAT 5% - N",
+          "description": "Purchase Tax [VAT 5% - N]",
+          "category": "Total",
+          "add_deduct_tax": "Add",
+          "included_in_print_rate": 0,
+          "rate": 5.0,
+          "cost_center": null
+        }
+      ],
+      "rate_rows": 50
+    },
+    {
+      "count": 250,
+      "ms": 38.542655000128434,
+      "ok": true,
+      "tax_rows": [
+        {
+          "charge_type": "On Net Total",
+          "account_head": "VAT 5% - N",
+          "description": "Purchase Tax [VAT 5% - N]",
+          "category": "Total",
+          "add_deduct_tax": "Add",
+          "included_in_print_rate": 0,
+          "rate": 5.0,
+          "cost_center": null
+        }
+      ],
+      "rate_rows": 250
+    },
+    {
+      "count": 1000,
+      "ms": 169.58601999976963,
+      "ok": true,
+      "tax_rows": [
+        {
+          "charge_type": "On Net Total",
+          "account_head": "VAT 5% - N",
+          "description": "Purchase Tax [VAT 5% - N]",
+          "category": "Total",
+          "add_deduct_tax": "Add",
+          "included_in_print_rate": 0,
+          "rate": 5.0,
+          "cost_center": null
+        }
+      ],
+      "rate_rows": 1000
+    },
+    {
+      "endpoint": "single",
+      "ms": 1.7894290003823698,
+      "ok": true,
+      "value": 5.0
+    },
+    {
+      "endpoint": "batch",
+      "ms": 24.13589299976593,
+      "ok": true,
+      "value": {
+        "count": 1000,
+        "distinct": [
+          5.0
+        ]
+      }
+    },
+    {
+      "endpoint": "purchase_alias",
+      "ms": 0.06320100010270835,
+      "ok": true,
+      "value": 5.0
+    }
+  ]
+}

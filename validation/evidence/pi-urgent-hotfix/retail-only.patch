@@ -1,0 +1,36 @@
+--- a/retail/public/js/local_draft_recovery.js
++++ b/retail/public/js/local_draft_recovery.js
+@@ -301,7 +301,17 @@
+ 			sub_path: getFormSubPath(frm),
+ 			updated_at: Date.now(),
+ 		};
+-		saveEmergencyDraft(frm);
++		if (frm.doctype === "Purchase Invoice") {
++			// Native item/tax handlers emit many dirty events in one browser task.
++			// Persist its final state once; pagehide/visibility/navigation still
++			// flush synchronously through saveEmergencyDraft below.
++			if (frm.__retail_emergency_draft_timer == null) {
++				frm.__retail_emergency_draft_timer = setTimeout(() => {
++					delete frm.__retail_emergency_draft_timer;
++					saveEmergencyDraft(frm);
++				}, 0);
++			}
++		} else saveEmergencyDraft(frm);
+ 		scheduleDraftSave(frm);
+ 	}
+ 
+--- a/retail/public/js/forms/purchase_invoice_item_panel.js
++++ b/retail/public/js/forms/purchase_invoice_item_panel.js
+@@ -849,9 +849,9 @@
+ 			try {
+ 				const selectorRows = this.rows().map(row => [row.name, `${row.idx}. ${row.item_name || row.item_code} (${row.uom || ""})`]);
+ 				const selectorSignature = JSON.stringify([__("Edit existing item…"), selectorRows]);
+-				// Retail-owned, default-off candidate. Rebuild on every identity/label/order change,
+-				// including direct grid edits; quantity/price-only updates can reuse options.
+-				if (window.retail.performance_flags?.panel_selector_cache !== true) {
++				// PI updates sync repeatedly during native quantity/tax callbacks.
++				// Reuse options only while every identity, label and order is unchanged.
++				if (this.frm.doc.doctype !== "Purchase Invoice" && window.retail.performance_flags?.panel_selector_cache !== true) {
+ 					this.selector.empty().append($('<option value=""></option>').text(__("Edit existing item…")));
+ 					for (const [name, label] of selectorRows) this.selector.append($('<option></option>').val(name).text(label));
+ 					this.selectorSignature = null;

@@ -155,6 +155,10 @@
 			$(frm.wrapper).on("grid-row-render.retailPurchaseTracking", (_event, row) => styleRow(frm, row));
 		}
 		if (reload) state.items.clear();
+		// The panel resolver already read these fields with Item permissions.
+		const panelItem = !reload && frm.__retail_active_pi_panel?.preparedPurchase?.message.item;
+		if (panelItem && ["has_serial_no", "has_batch_no", "create_new_batch"].every(field => Object.hasOwn(panelItem, field)))
+			state.items.set(panelItem.name, panelItem);
 		const generation = ++state.generation;
 		const codes = [...new Set((frm.doc.items || []).map(row => row.item_code).filter(Boolean))];
 		// Item loading already fetched permission-filtered metadata. Reuse only

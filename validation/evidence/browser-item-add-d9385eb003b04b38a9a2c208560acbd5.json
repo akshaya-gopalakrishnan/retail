@@ -1,0 +1,152 @@
+{
+  "site": "retail-test.localhost",
+  "ready_ms": 5972,
+  "samples": [
+    {
+      "initial_rows": 0,
+      "grid_render_ms": 114.5,
+      "item_add_ms": 401.30000000074506,
+      "quantity_increment": 1,
+      "actual_rows": 1,
+      "long_tasks": [
+        {
+          "start": 6784,
+          "duration": 130
+        },
+        {
+          "start": 6968.5,
+          "duration": 64
+        }
+      ],
+      "requests": [
+        {
+          "name": "http://retail-test.localhost:43061/api/method/retail.domains.purchase.line_fill.fill_line",
+          "duration": 90.20000000111759
+        },
+        {
+          "name": "http://retail-test.localhost:43061/api/method/retail.domains.purchase.selling_price.get_item_selling_vat_rate",
+          "duration": 19.600000001490116
+        },
+        {
+          "name": "http://retail-test.localhost:43061/api/method/retail.domains.transactions.vat.get_transaction_vat_tax_rows",
+          "duration": 26.09999999962747
+        },
+        {
+          "name": "http://retail-test.localhost:43061/api/method/retail.domains.transactions.vat.get_transaction_item_vat_rate",
+          "duration": 18.09999999962747
+        }
+      ],
+      "totals": {
+        "net_total": 952.38,
+        "grand_total": 1000
+      },
+      "unsaved": true
+    },
+    {
+      "initial_rows": 100,
+      "grid_render_ms": 1393.800000000745,
+      "item_add_ms": 1857.300000000745,
+      "quantity_increment": 1,
+      "actual_rows": 101,
+      "long_tasks": [
+        {
+          "start": 8925.700000001118,
+          "duration": 588
+        },
+        {
+          "start": 9856.599999999627,
+          "duration": 211
+        },
+        {
+          "start": 10156,
+          "duration": 161
+        }
+      ],
+      "requests": [
+        {
+          "name": "http://retail-test.localhost:43061/api/method/retail.domains.purchase.line_fill.fill_line",
+          "duration": 128
+        },
+        {
+          "name": "http://retail-test.localhost:43061/api/method/retail.domains.purchase.history.get_comparisons",
+          "duration": 286
+        },
+        {
+          "name": "http://retail-test.localhost:43061/api/method/frappe.desk.reportview.get_list",
+          "duration": 46.20000000111759
+        },
+        {
+          "name": "http://retail-test.localhost:43061/api/method/retail.domains.purchase.selling_price.get_item_selling_vat_rate",
+          "duration": 41.69999999925494
+        },
+        {
+          "name": "http://retail-test.localhost:43061/socket.io/",
+          "duration": 586.5999999996275
+        },
+        {
+          "name": "http://retail-test.localhost:43061/api/method/retail.domains.transactions.vat.get_transaction_vat_tax_rows",
+          "duration": 172.10000000149012
+        },
+        {
+          "name": "http://retail-test.localhost:43061/api/method/retail.domains.transactions.vat.get_transaction_item_vat_rate",
+          "duration": 84.5
+        },
+        {
+          "name": "http://retail-test.localhost:43061/api/method/retail.domains.purchase.history.get_comparisons",
+          "duration": 101.09999999962747
+        }
+      ],
+      "totals": {
+        "net_total": 1052.38,
+        "grand_total": 1105
+      },
+      "unsaved": true
+    },
+    {
+      "initial_rows": 500,
+      "grid_render_ms": 3504,
+      "item_add_ms": 1680.9000000003725,
+      "quantity_increment": 1,
+      "actual_rows": 501,
+      "long_tasks": [
+        {
+          "start": 14072.900000000373,
+          "duration": 541
+        },
+        {
+          "start": 14877.599999999627,
+          "duration": 652
+        }
+      ],
+      "requests": [
+        {
+          "name": "http://retail-test.localhost:43061/api/method/retail.domains.purchase.line_fill.fill_line",
+          "duration": 187.69999999925494
+        },
+        {
+          "name": "http://retail-test.localhost:43061/api/method/retail.domains.purchase.selling_price.get_item_selling_vat_rate",
+          "duration": 15.199999999254942
+        },
+        {
+          "name": "http://retail-test.localhost:43061/api/method/retail.domains.transactions.vat.get_transaction_vat_tax_rows",
+          "duration": 138.2999999988824
+        }
+      ],
+      "totals": {
+        "net_total": 1452.38,
+        "grand_total": 1525
+      },
+      "unsaved": true
+    }
+  ],
+  "errors": [],
+  "panel_selector_cache": true,
+  "selectorChecks": {
+    "complete_options": true,
+    "unchanged_options_reused": true,
+    "direct_edit_visible": true
+  },
+  "harness_native_function_replacement": false,
+  "financial_documents_saved": false,
+  "qualification": "Local browser: known Item selection, preview, apply, outstanding Ajax and two animation frames. Unsaved synthetic grid fixtures; not ranked search, hardware scanner or WAN."
+}

@@ -1,0 +1,74 @@
+--- a/retail/public/js/forms/purchase_invoice_item_panel.js
++++ b/retail/public/js/forms/purchase_invoice_item_panel.js
+@@ -533,6 +533,60 @@
+ 		}
+ 
+ 		async apply() {
++			if (this.frm.doc.doctype !== "Purchase Invoice") return this.applyChanges();
++			// Finish earlier native field work before taking the rollback boundary.
++			await this.flushFocused();
++			if (!this.draft && !this.dirtyFields.size) return this.applyChanges();
++			return this.withApplyRollback(() => this.applyChanges());
++		}
++		async withApplyRollback(action) {
++			if (this.frm.doc.doctype !== "Purchase Invoice" || this.purchaseApplyActive) return action();
++			await new Promise(resolve => frappe.after_ajax(resolve));
++			const doc = this.frm.doc, generation = this.generation;
++			const snapshot = JSON.parse(JSON.stringify(doc, (key, value) =>
++				key.startsWith("__retail_") || typeof value === "function" ? undefined : value));
++			const draft = this.draft && {...this.draft, row: {...this.draft.row}};
++			const name = this.name, dirtyFields = new Set(this.dirtyFields);
++			const inputs = Object.fromEntries(Object.entries(this.controls).map(([key, control]) => [key, control.get_value()]));
++			const vatKey = this.frm.__retail_vat_tax_key;
++			// Keep other user edits outside this short native calculation boundary.
++			frappe.dom.freeze(__("Applying item changes…"));
++			this.purchaseApplyActive = true;
++			try {
++				return await action();
++			} catch (error) {
++				// The failing request may follow an inserted/merged row or a quantity
++				// handler. Drain its callbacks, then restore the complete unsaved state,
++				// including taxes, totals, tracking and FOC children, without recalculating.
++				await new Promise(resolve => frappe.after_ajax(resolve));
++				if (this.frm.doc === doc && generation === this.generation) {
++					clearTimeout(this.frm.__retail_vat_tax_rows_timer);
++					this.frm.__retail_vat_tax_rows_generation = (this.frm.__retail_vat_tax_rows_generation || 0) + 1;
++					frappe.model.sync(snapshot);
++					// Native model sync treats explicit nulls as missing keys. Keep
++					// deliberate blank values identical to the pre-Apply document.
++					const restoreNulls = (source, target) => {
++						for (const [field, value] of Object.entries(source)) {
++							if (value === null) target[field] = null;
++							else if (typeof value === "object" && target[field]) restoreNulls(value, target[field]);
++						}
++					};
++					restoreNulls(snapshot, doc);
++					this.frm.__retail_vat_tax_key = vatKey;
++					this.draft = draft; this.name = name; this.dirtyFields = dirtyFields;
++					this.frm.refresh_fields();
++					this.sync(true);
++					// Existing-row edits live in controls until Apply succeeds.
++					if (!draft) for (const field of dirtyFields) this.controls[field]?.set_input(inputs[field]);
++					this.error = error;
++				}
++				throw error;
++			} finally {
++				this.purchaseApplyActive = false;
++				frappe.dom.unfreeze();
++			}
++		}
++		async applyChanges() {
+ 			if (!allowed(this.frm)) {
+ 				if (this.draft || this.dirtyFields.size) frappe.throw(__("Clear pending panel changes before changing the document type."));
+ 				return;
+@@ -790,6 +844,10 @@
+ 		}
+ 
+ 		async applyEdits(checkSerialQuantity = true, preparedEdits = null) {
++			if (!this.dirtyFields.size) return this.applyEditsChanges(checkSerialQuantity, preparedEdits);
++			return this.withApplyRollback(() => this.applyEditsChanges(checkSerialQuantity, preparedEdits));
++		}
++		async applyEditsChanges(checkSerialQuantity = true, preparedEdits = null) {
+ 			const preview = this.salesPricing || this.salesEdit;
+ 			const row = this.salesEdit ? (this.frm.doc.items || []).find(item => item.name === this.name) : this.row();
+ 			if (!this.dirtyFields.size) { this.error = null; return; }

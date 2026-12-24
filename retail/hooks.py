@@ -1425,3 +1425,19 @@ for _supplier_dt, _supplier_event, _supplier_handler in (
 	if isinstance(_supplier_handlers, str):
 		_supplier_handlers = [_supplier_handlers]
 	doc_events[_supplier_dt][_supplier_event] = [*_supplier_handlers, _supplier_handler]
+
+# Starter expense heads are installed after schema sync and for new company charts.
+after_sync.append("retail.expense_defaults.install")
+after_migrate.append("retail.expense_defaults.install")
+_company_update = doc_events.setdefault("Company", {}).get("on_update", [])
+if isinstance(_company_update, str):
+	_company_update = [_company_update]
+doc_events["Company"]["on_update"] = [*_company_update, "retail.expense_defaults.company_updated"]
+
+# Expense IDs use dedicated counters and keep historical posted IDs intact.
+after_sync.append("retail.expense_numbering.install")
+after_migrate.append("retail.expense_numbering.install")
+
+# Expenses list defaults and readable head labels on existing records.
+after_sync.append("retail.expense_list.install")
+after_migrate.append("retail.expense_list.install")

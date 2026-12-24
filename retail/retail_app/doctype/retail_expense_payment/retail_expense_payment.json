@@ -1,0 +1,67 @@
+{
+ "doctype": "DocType",
+ "name": "Retail Expense Payment",
+ "module": "Retail-app",
+ "engine": "InnoDB",
+ "field_order": [
+  "mode_of_payment",
+  "paid_from",
+  "amount",
+  "reference_no",
+  "reference_date",
+  "payment_entry"
+ ],
+ "fields": [
+  {
+   "fieldname": "mode_of_payment",
+   "label": "Mode of Payment",
+   "fieldtype": "Link",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2,
+   "options": "Mode of Payment"
+  },
+  {
+   "fieldname": "paid_from",
+   "label": "Paid From",
+   "fieldtype": "Link",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2,
+   "options": "Account"
+  },
+  {
+   "fieldname": "amount",
+   "label": "Amount",
+   "fieldtype": "Currency",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "reference_no",
+   "label": "Reference No.",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "reference_date",
+   "label": "Ref. Date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "payment_entry",
+   "label": "Payment Entry",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Payment Entry"
+  }
+ ],
+ "permissions": [],
+ "istable": 1,
+ "editable_grid": 1
+}

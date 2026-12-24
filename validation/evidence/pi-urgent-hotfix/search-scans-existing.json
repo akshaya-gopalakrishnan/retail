@@ -1,0 +1,79 @@
+{
+  "results": [
+    {
+      "txt": "",
+      "ms": 253.5999999998603,
+      "choices": 5,
+      "requests": [
+        {
+          "url": "/api/method/retail.domains.purchase.packing_search.search",
+          "ms": 22.5,
+          "bytes": 789
+        }
+      ]
+    },
+    {
+      "txt": "I-54",
+      "ms": 243.69999999995343,
+      "choices": 4,
+      "requests": [
+        {
+          "url": "/api/method/frappe.desk.form.load.getdoctype?doctype=Item&with_parent=1&cached_timestamp=&_=1798088446863",
+          "ms": 178.5,
+          "bytes": 461398
+        },
+        {
+          "url": "/api/method/retail.domains.purchase.packing_search.search",
+          "ms": 21.300000000046566,
+          "bytes": 755
+        }
+      ]
+    },
+    {
+      "txt": "Apple Juice",
+      "ms": 253.9000000001397,
+      "choices": 4,
+      "requests": [
+        {
+          "url": "/api/method/retail.domains.purchase.packing_search.search",
+          "ms": 29.199999999953434,
+          "bytes": 755
+        }
+      ]
+    },
+    {
+      "txt": "AJB123",
+      "ms": 245.19999999995343,
+      "choices": 1,
+      "requests": [
+        {
+          "url": "/api/method/retail.domains.purchase.history.get_comparisons",
+          "ms": 43.800000000046566,
+          "bytes": 40
+        },
+        {
+          "url": "/api/method/retail.domains.purchase.packing_search.search",
+          "ms": 24.5,
+          "bytes": 204
+        }
+      ]
+    }
+  ],
+  "scans": {
+    "ms": 255.60000000009313,
+    "previewQty": 20,
+    "qty": 20,
+    "factor": 10,
+    "stockQty": 200,
+    "reused": true,
+    "updated": true,
+    "total": 5999.91
+  },
+  "existing": {
+    "name": "PI-122",
+    "docstatus": 1,
+    "rows": 1,
+    "ms": 565.6000000000931
+  },
+  "errors": []
+}

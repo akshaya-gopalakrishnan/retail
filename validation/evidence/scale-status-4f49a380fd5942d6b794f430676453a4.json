@@ -1,0 +1,51 @@
+{
+  "scopes": [
+    {
+      "name": "c310ce3836d149c690a9241f2f16c1ef",
+      "source_type": "Sales Invoice",
+      "state": "Building",
+      "target_lines": 10000000,
+      "actual_lines": 7355000,
+      "invoices": 735500
+    },
+    {
+      "name": "cb71eaaa45384dfd93f691b055c9cced",
+      "source_type": "POS Invoice",
+      "state": "Building",
+      "target_lines": 10000000,
+      "actual_lines": 9318000,
+      "invoices": 931800
+    }
+  ],
+  "scale_identity": {
+    "database_name": "phase5_scale",
+    "socket": "/home/adler/frappe-bench/performance-phase1/phase5/cdc/db.sock",
+    "server_id": 4243
+  },
+  "logging": [
+    {
+      "Variable_name": "binlog_format",
+      "Value": "MIXED"
+    },
+    {
+      "Variable_name": "binlog_row_image",
+      "Value": "FULL"
+    },
+    {
+      "Variable_name": "log_bin",
+      "Value": "OFF"
+    }
+  ],
+  "supervisor_connection_owner": 1091,
+  "supervisor_restarted": false,
+  "legacy_export_prototype_rerun": false,
+  "application_acceptance": false,
+  "financial_posting_tests_resumed": false,
+  "live_freshness_certified": false,
+  "core_integrity": {
+    "unchanged": true,
+    "changes": [],
+    "repositories": 6,
+    "files": 10034
+  }
+}

@@ -301,7 +301,17 @@
 			sub_path: getFormSubPath(frm),
 			updated_at: Date.now(),
 		};
-		saveEmergencyDraft(frm);
+		if (frm.doctype === "Purchase Invoice") {
+			// Native item/tax handlers emit many dirty events in one browser task.
+			// Persist its final state once; pagehide/visibility/navigation still
+			// flush synchronously through saveEmergencyDraft below.
+			if (frm.__retail_emergency_draft_timer == null) {
+				frm.__retail_emergency_draft_timer = setTimeout(() => {
+					delete frm.__retail_emergency_draft_timer;
+					saveEmergencyDraft(frm);
+				}, 0);
+			}
+		} else saveEmergencyDraft(frm);
 		scheduleDraftSave(frm);
 	}
 

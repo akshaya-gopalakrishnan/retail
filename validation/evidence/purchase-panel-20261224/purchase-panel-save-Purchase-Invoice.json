@@ -1,0 +1,14 @@
+{
+  "results": [
+    {
+      "doctype": "Purchase Invoice",
+      "qty": 3,
+      "rate": 20,
+      "amount": 60,
+      "stock_qty": 30,
+      "total": 63,
+      "docstatus": 0
+    }
+  ],
+  "errors": []
+}

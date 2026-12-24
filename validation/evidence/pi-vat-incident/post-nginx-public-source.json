@@ -1,0 +1,12 @@
+[
+  {
+    "file": "purchase_invoice_item_panel.js",
+    "sha256": "51aa2c0f431a2955edad6b58815bcb3002823ee4370dfd472eeff1d6b3902138",
+    "same_as_previous_public_capture": true
+  },
+  {
+    "file": "transaction_items.js",
+    "sha256": "c491062080f777b5f810a36fec3daaff5d17b3bea26efac65a0faee0e6a23e65",
+    "same_as_previous_public_capture": true
+  }
+]

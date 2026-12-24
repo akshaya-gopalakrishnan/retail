@@ -1,0 +1,51 @@
+{
+  "results": [
+    {
+      "user": "Administrator",
+      "rows": 102483,
+      "native_unbounded_seconds": 2.8407395769991126,
+      "bounded_first_page_seconds": 0.005269471999781672,
+      "complete_traversal_seconds": 3.199410617999092,
+      "queries": 513,
+      "page_length": 200,
+      "maximum_query_result_rows": 201,
+      "payload_and_order_exact": true,
+      "permission_engine": "native frappe.get_list"
+    },
+    {
+      "user": "perf-pos-a@example.invalid",
+      "rows": 102483,
+      "native_unbounded_seconds": 1.407054817000244,
+      "bounded_first_page_seconds": 0.004973477000021376,
+      "complete_traversal_seconds": 3.9552717989990924,
+      "queries": 513,
+      "page_length": 200,
+      "maximum_query_result_rows": 201,
+      "payload_and_order_exact": true,
+      "permission_engine": "native frappe.get_list"
+    },
+    {
+      "user": "perf-pos-b@example.invalid",
+      "rows": 102483,
+      "native_unbounded_seconds": 1.423902103000728,
+      "bounded_first_page_seconds": 0.005404675001045689,
+      "complete_traversal_seconds": 3.2800571030002175,
+      "queries": 513,
+      "page_length": 200,
+      "maximum_query_result_rows": 201,
+      "payload_and_order_exact": true,
+      "permission_engine": "native frappe.get_list"
+    }
+  ],
+  "shared_host": true,
+  "database_cold": false,
+  "browser_tested": false,
+  "van_context_tested": false,
+  "endpoint_enabled": false,
+  "core_integrity": {
+    "unchanged": true,
+    "changes": [],
+    "repositories": 6,
+    "files": 10034
+  }
+}

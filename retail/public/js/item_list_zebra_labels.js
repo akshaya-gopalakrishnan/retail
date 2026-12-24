@@ -18,8 +18,15 @@ function arrangeRetailItemFilters(listview) {
 	};
 	const boxed = row("retail-item-filter-boxes");
 	const checks = row("retail-item-filter-checks");
+	checks.css({ alignItems: "center", columnGap: "16px" });
+	const id_filter = listview.page.fields_dict.custom_document_code || listview.page.fields_dict.name;
+	if (id_filter) {
+		// Ten ID characters plus the input padding and clear button.
+		id_filter.$wrapper.css({ flex: "0 0 132px", width: "132px", minWidth: "132px" });
+		id_filter.$wrapper.find(".form-group").css("min-width", "0");
+	}
 	const order = ["custom_document_code", "name", "item_code", "item_name", "custom_barcode",
-		"item_group", "brand", "variant_of", "custom_scale_item", "has_variants", "has_batch_no", "has_serial_no"];
+		"item_group", "brand", "variant_of", "custom_default_supplier", "custom_scale_item", "has_variants", "has_batch_no", "has_serial_no"];
 	const rank = key => order.includes(key) ? order.indexOf(key) : order.length;
 	const positions = new Map([[boxed[0], 0], [checks[0], 0]]);
 	const active = document.activeElement;
@@ -27,8 +34,13 @@ function arrangeRetailItemFilters(listview) {
 		? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
 	Object.entries(listview.page.fields_dict)
 		.sort(([a], [b]) => rank(a) - rank(b))
-		.forEach(([, control]) => {
-			const target = control.df.fieldtype === "Check" ? checks[0] : boxed[0];
+		.forEach(([fieldname, control]) => {
+			const is_check = control.df.fieldtype === "Check";
+			const target = is_check || fieldname === "custom_default_supplier" ? checks[0] : boxed[0];
+			if (is_check) {
+				control.$wrapper.css({ flex: "0 0 auto", width: "auto", minWidth: "0", marginBottom: "0" });
+				control.$wrapper.find(".form-group").css({ minWidth: "0", marginBottom: "0" });
+			}
 			const position = positions.get(target);
 			const element = control.$wrapper[0];
 			// Reattaching even an already-positioned input blurs it in Chromium.
@@ -53,6 +65,20 @@ frappe.listview_settings["Item"].refresh = function (listview) {
 const retail_item_previous_onload = frappe.listview_settings["Item"].onload;
 frappe.listview_settings["Item"].onload = function (listview) {
 	retail_item_previous_onload?.call(this, listview);
+	const original_get_header_html = listview.get_header_html.bind(listview);
+	listview.get_header_html = function () {
+		const labels = {
+			custom_sales_gross_rate: "SR inc vat",
+			custom_purchase_gross_rate: "PR inc vat",
+		};
+		for (const column of this.columns) {
+			if (labels[column.df?.fieldname]) {
+				column.df = { ...column.df, label: labels[column.df.fieldname] };
+			}
+		}
+		return original_get_header_html();
+	};
+	listview.render_header(true);
 	const wrapper = listview.filter_area.standard_filters_wrapper;
 	const brand = listview.page.fields_dict.brand || listview.page.add_field({
 		fieldname: "brand",

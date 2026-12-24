@@ -97,7 +97,7 @@
 		if (pacedParents.has(frm.doc.doctype) &&
 			(frappe.request?.ajax_count || (frm.doc.items || []).some(row =>
 				row.__retail_vat_syncing || row.__retail_sell_price_syncing) || frm.__quick_receipt?.pending ||
-				frm.__retail_purchase_action?.active)) {
+				frm.__retail_active_pi_panel || frm.__pi_item_panel?.busy || frm.__retail_purchase_action?.active)) {
 			state.timer = setTimeout(() => refresh(frm), 250);
 			return;
 		}

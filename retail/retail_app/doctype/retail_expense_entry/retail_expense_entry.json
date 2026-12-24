@@ -1,0 +1,256 @@
+{
+ "doctype": "DocType",
+ "name": "Retail Expense Entry",
+ "module": "Retail-app",
+ "engine": "InnoDB",
+ "field_order": [
+  "company",
+  "posting_date",
+  "cost_center",
+  "currency",
+  "header_column",
+  "supplier",
+  "bill_no",
+  "bill_date",
+  "due_date",
+  "details_section",
+  "remarks",
+  "details_column",
+  "receipt",
+  "expense_section",
+  "items",
+  "payment_section",
+  "payments",
+  "totals_section",
+  "net_total",
+  "tax_total",
+  "grand_total",
+  "totals_column",
+  "total_paid",
+  "outstanding",
+  "accounting_section",
+  "purchase_invoice",
+  "journal_entry",
+  "amended_from",
+  "expense_heads"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "reqd": 1,
+   "in_list_view": 0,
+   "options": "Company"
+  },
+  {
+   "fieldname": "posting_date",
+   "label": "Expense Date",
+   "fieldtype": "Date",
+   "default": "Today",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "cost_center",
+   "label": "Branch / Cost Center",
+   "fieldtype": "Link",
+   "reqd": 1,
+   "options": "Cost Center"
+  },
+  {
+   "fieldname": "currency",
+   "label": "Currency",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "description": "Entries use the company currency.",
+   "options": "Currency",
+   "hidden": 1
+  },
+  {
+   "fieldname": "supplier",
+   "label": "Supplier",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "options": "Supplier"
+  },
+  {
+   "fieldname": "bill_no",
+   "label": "Bill Number",
+   "fieldtype": "Data",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "bill_date",
+   "label": "Bill Date",
+   "fieldtype": "Date"
+  },
+  {
+   "fieldname": "due_date",
+   "label": "Due Date",
+   "fieldtype": "Date"
+  },
+  {
+   "fieldname": "remarks",
+   "label": "Remarks",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "receipt",
+   "label": "Receipt",
+   "fieldtype": "Attach"
+  },
+  {
+   "fieldname": "expense_section",
+   "label": "Expenses",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "items",
+   "label": "Expenses",
+   "fieldtype": "Table",
+   "reqd": 1,
+   "options": "Retail Expense Item"
+  },
+  {
+   "fieldname": "payment_section",
+   "label": "Payments",
+   "fieldtype": "Section Break",
+   "description": "Split payments across cash and bank. Leave empty for an unpaid supplier bill. Direct expenses must be fully paid."
+  },
+  {
+   "fieldname": "payments",
+   "label": "Payments",
+   "fieldtype": "Table",
+   "options": "Retail Expense Payment"
+  },
+  {
+   "fieldname": "totals_section",
+   "label": "Totals",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "net_total",
+   "label": "Expense Amount",
+   "fieldtype": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "tax_total",
+   "label": "Tax",
+   "fieldtype": "Currency",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "grand_total",
+   "label": "Total Expense",
+   "fieldtype": "Currency",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "total_paid",
+   "label": "Paid at Posting",
+   "fieldtype": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "outstanding",
+   "label": "Outstanding at Posting",
+   "fieldtype": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "accounting_section",
+   "label": "Accounting",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "purchase_invoice",
+   "label": "Purchase Invoice",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Purchase Invoice"
+  },
+  {
+   "fieldname": "journal_entry",
+   "label": "Journal Entry",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Journal Entry"
+  },
+  {
+   "fieldname": "amended_from",
+   "label": "Amended From",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Retail Expense Entry"
+  },
+  {
+   "fieldname": "header_column",
+   "label": "",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "details_section",
+   "label": "Details",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "details_column",
+   "label": "",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "totals_column",
+   "label": "",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "expense_heads",
+   "label": "Expense Head",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "hidden": 1,
+   "in_list_view": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Accounts User",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "submit": 1,
+   "cancel": 1,
+   "amend": 1
+  },
+  {
+   "role": "Accounts Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "submit": 1,
+   "cancel": 1,
+   "amend": 1
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "submit": 1,
+   "cancel": 1,
+   "amend": 1
+  }
+ ],
+ "autoname": "",
+ "is_submittable": 1,
+ "search_fields": "supplier,bill_no,remarks",
+ "track_changes": 1,
+ "naming_rule": "By script"
+}
