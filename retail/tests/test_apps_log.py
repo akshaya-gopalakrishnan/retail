@@ -169,7 +169,7 @@ class TestAppsLog(TestCase):
         settings = next(group for group in registry() if group['workspace'] == 'Settings')
         self.assertEqual(entry[0]['parent'], settings['id'])
         self.assertEqual(routes()['Apps Logs'], ['List', 'Apps Log'])
-        with patch('retail.sidebar_permissions.selection', return_value={settings['id']}):
+        with patch('retail.sidebar_permissions.access_selection', return_value={settings['id']}):
             self.assertFalse(target_allowed('doctype', 'Apps Log'))
-        with patch('retail.sidebar_permissions.selection', return_value={settings['id'], entry[0]['id']}):
+        with patch('retail.sidebar_permissions.access_selection', return_value={settings['id'], entry[0]['id']}):
             self.assertTrue(target_allowed('doctype', 'Apps Log'))

@@ -36,6 +36,10 @@ metadata and private evidence are excluded. Existing source trees are preserved.
 - The legacy sidebar suite passes 37 of 39 cases. The exact-menu-order failure
   and protected-user editor-registry error also reproduce against unchanged
   GitHub main. Assertions were preserved.
+- First image build passed. Its pre-install checks found one Apps Log fixture
+  still patching the retired menu/access boundary. Its existing assertions now
+  patch `access_selection`, as in the retained legacy sidebar tests; the actual
+  menu-only tests also run in the image gate. The first image was not published.
 
 These checks are source/local evidence. They do not establish image installation,
 an existing-site upgrade, browser acceptance on demo, or financial acceptance.
