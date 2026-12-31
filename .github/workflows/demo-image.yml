@@ -31,9 +31,12 @@ jobs:
           bash apps/retail/deployment/docker/build_demo_candidate.sh \
             "$GITHUB_WORKSPACE/apps/retail" "$GITHUB_WORKSPACE/apps/hrms" "$GITHUB_SHA"
       - name: Validate fresh installation and repeated migration
+        id: validate
         run: |
           bash apps/retail/deployment/docker/validate_fresh_install.sh "retail-erpnext:demo-${GITHUB_SHA:0:12}"
       - name: Publish the validated demo image
+        id: publish
+        continue-on-error: true
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -43,6 +46,24 @@ jobs:
           docker push "$registry_image"
           printf 'Image: `%s`\n\n' "$registry_image" >> "$GITHUB_STEP_SUMMARY"
           docker image inspect "$registry_image" --format '{{join .RepoDigests "\n"}}' >> "$GITHUB_STEP_SUMMARY"
+      - name: Archive validated image when registry publication fails
+        id: archive
+        if: steps.publish.outcome == 'failure'
+        run: |
+          docker save "retail-erpnext:demo-${GITHUB_SHA:0:12}" | gzip -1 > "$RUNNER_TEMP/retail-demo-image.tar.gz"
+          cd "$RUNNER_TEMP"
+          sha256sum retail-demo-image.tar.gz > retail-demo-image.tar.gz.sha256
+          printf 'Registry publication failed. The validated Docker image is retained as a workflow artifact.\n' >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload validated image archive
+        if: steps.archive.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: retail-demo-image-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/retail-demo-image.tar.gz
+            ${{ runner.temp }}/retail-demo-image.tar.gz.sha256
+          compression-level: 0
+          retention-days: 3
       - name: Retain build and validation metadata
         if: always()
         run: |

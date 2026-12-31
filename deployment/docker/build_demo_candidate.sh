@@ -24,6 +24,7 @@ candidate_image="retail-erpnext:demo-${retail_commit:0:12}"
 docker build --file "$build_context/apps/retail/deployment/docker/Containerfile" \
     --build-arg "ERPNEXT_IMAGE=$base_image" \
     --label "org.opencontainers.image.revision=$retail_commit" \
+    --label "org.opencontainers.image.source=https://github.com/akshaya-gopalakrishnan/retail" \
     --label "it.celestial.retail.hrms-revision=$hrms_commit" \
     --label "org.opencontainers.image.base.name=$base_image" \
     --tag "$candidate_image" "$build_context"

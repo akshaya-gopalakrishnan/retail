@@ -40,6 +40,11 @@ metadata and private evidence are excluded. Existing source trees are preserved.
   still patching the retired menu/access boundary. Its existing assertions now
   patch `access_selection`, as in the retained legacy sidebar tests; the actual
   menu-only tests also run in the image gate. The first image was not published.
+- The next image passed 114 pre-install tests, fresh installation, two migrations,
+  POS/required-schema gates, all 46 fixture schema checks and authenticated Desk
+  assets. Registry publication was denied after layer upload. Build metadata now
+  includes the repository source label. If registry publication fails, the
+  workflow retains the validated image archive and checksum for three days.
 
 These checks are source/local evidence. They do not establish image installation,
 an existing-site upgrade, browser acceptance on demo, or financial acceptance.
