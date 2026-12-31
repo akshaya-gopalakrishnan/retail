@@ -23,6 +23,9 @@ class TestPurchaseLineFill(unittest.TestCase):
 			patch.object(frappe, "get_meta", return_value=SimpleNamespace(has_field=lambda name: name == "custom_barcode")),
 			patch.object(frappe, "db", SimpleNamespace(get_value=Mock(return_value=self.item))),
 		]
+		packing_patch = patch.object(frappe, "get_all", return_value=[])
+		self.packings = packing_patch.start()
+		self.addCleanup(packing_patch.stop)
 		self.mocks = [item.start() for item in patches]
 		for item in patches:
 			self.addCleanup(item.stop)
@@ -74,3 +77,35 @@ class TestPurchaseLineFill(unittest.TestCase):
 			result = line_fill.fill_line(self.document(), item_code="SKU", child_name="row-1")
 		self.assertEqual(result["details"]["rate"], 10)
 		self.assertIsNone(result["vat_tax"])
+
+	def test_new_item_barcode_is_in_first_pi_preview(self):
+		doc = self.document()
+		doc["doctype"] = "Purchase Invoice"
+		self.mocks[2].return_value["uom"] = "Nos"
+		result = line_fill.fill_line(doc, item_code="SKU", uom="Nos")
+		self.assertEqual(result["barcode"], "555")
+		self.assertEqual(result["details"]["custom_item_barcode"], "555")
+		self.packings.assert_not_called()
+
+	def test_named_packing_uses_packing_barcode(self):
+		self.packings.return_value = [frappe._dict(name="PACK", parent="SKU", uom="Box-10", barcode="BOX555")]
+		result = line_fill.fill_line(self.document(), item_code="SKU")
+		self.assertEqual(result["barcode"], "BOX555")
+		self.assertEqual(result["details"]["barcode"], "BOX555")
+
+	def test_ambiguous_packings_do_not_guess(self):
+		self.packings.return_value = [frappe._dict(name=n, parent="SKU", uom="Box-10", barcode=n)
+			for n in ("PACK1", "PACK2")]
+		result = line_fill.fill_line(self.document(), item_code="SKU")
+		self.assertEqual(result["barcode"], "")
+
+	def test_explicit_barcode_needs_no_lookup(self):
+		result = line_fill.fill_line(self.document(), item_code="SKU", barcode="SELECTED")
+		self.assertEqual(result["barcode"], "SELECTED")
+		self.packings.assert_not_called()
+
+	def test_empty_master_barcode_stays_empty(self):
+		self.item.custom_barcode = ""
+		self.mocks[2].return_value["uom"] = "Nos"
+		result = line_fill.fill_line(self.document(), item_code="SKU", uom="Nos")
+		self.assertEqual(result["barcode"], "")

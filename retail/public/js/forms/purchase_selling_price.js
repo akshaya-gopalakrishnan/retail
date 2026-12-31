@@ -10,6 +10,7 @@
 				frm.__retail_loaded_selling_rates = new Set();
 			},
 			refresh(frm) {
+				toggleReturnedQtyColumn(frm);
 				toggleSellPriceColumns(frm);
 				addSellPriceButtons(frm);
 				addItemRateUpdateButton(frm);
@@ -17,6 +18,9 @@
 			},
 			custom_allow_selling_price(frm) {
 				toggleSellPriceColumns(frm);
+			},
+			is_return(frm) {
+				toggleReturnedQtyColumn(frm);
 			},
 			before_submit(frm) {
 				confirmSellPriceUpdates(frm);
@@ -171,6 +175,16 @@
 	function hasSellPriceFields(frm) {
 		const grid = frm.fields_dict.items?.grid;
 		return Boolean(grid?.fields_map?.custom_upd_sell_price);
+	}
+
+	function toggleReturnedQtyColumn(frm) {
+		const grid = frm.fields_dict.items?.grid;
+		const fieldname = frm.doctype === "Purchase Receipt" ? "returned_qty" : "custom_returned_stock_qty";
+		const field = grid?.fields_map[fieldname];
+		const hidden = Boolean(frm.doc.is_return);
+		if (field && Boolean(field.hidden) !== hidden) {
+			grid.update_docfield_property(fieldname, "hidden", hidden);
+		}
 	}
 
 	function toggleSellPriceColumns(frm) {

@@ -34,6 +34,11 @@
 		const stockEnabled = () => control.frm?.doc?.doctype === "Sales Invoice";
 		const warehouse = () => control.doc?.warehouse || control.frm?.doc?.set_warehouse || control.frm?.doc?.custom_van_warehouse || "";
 		let stockVersion = 0;
+		let stockRequest;
+		function cancelStock() {
+			++stockVersion; clearInterval(stockWatch);
+			stockRequest?.abort?.(); stockRequest = null;
+		}
 		let stockCache = {}, stockContext = "";
 		let stockWatch;
 		async function loadStock(rows, version) {
@@ -56,8 +61,12 @@
 				const codes = [...new Set(rows.map(row => row.item_code))].filter(code => !Object.hasOwn(stockCache, code));
 				const message = {...stockCache};
 				for (let offset = 0; offset < codes.length; offset += 50) {
-					const response = await frappe.call({method: "retail.domains.purchase.packing_search.stock_quantities",
+					const pending = frappe.call({method: "retail.domains.purchase.packing_search.stock_quantities",
 						args: {item_codes: codes.slice(offset, offset + 50), warehouse: wh}, no_spinner: true});
+					stockRequest = pending;
+					let response;
+					try { response = await pending; }
+					finally { if (stockRequest === pending) stockRequest = null; }
 					if (!valid()) return;
 					Object.assign(message, response.message || {});
 				}
@@ -164,7 +173,9 @@
 		control.$input[0].__retail_packing_keydown = onPackingKeydown;
 		control.$input[0].addEventListener("keydown", onPackingKeydown, true);
 		control.$input.off("input").on("input.retailPacking", () => {
+			delete control.__retail_packing_selected_item;
 			clearTimeout(timer);
+			cancelStock();
 			const version = ++request;
 			const txt = control.$input.val();
 			// Never leave choices for the previous search selectable during a request.
@@ -174,7 +185,7 @@
 				const args = {};
 				control.set_custom_query(args);
 				loadPage(txt, args, version);
-			}, 200);
+			}, control.df.fieldname === "panel_item" ? 100 : 200);
 		});
 		control.$input.off("awesomplete-select").on("awesomplete-select.retailPacking", event => {
 			const result = awesome.get_item(event.originalEvent.text.value);
@@ -192,8 +203,12 @@
 		});
 		function selectPacking(choice) {
 			if (control.__retail_packing_busy) return;
-			control.set_input(choice.item_code);
+			// Stock badges belong to the closed dropdown, not the selected line.
+			// Cancel that obsolete request before native after_ajax waits begin.
+			cancelStock();
 			control.__retail_packing_busy = true;
+			control.__retail_packing_selected_item = choice.item_code;
+			control.set_input(choice.item_code);
 			control.__retail_packing_selection = Promise.resolve()
 				.then(() => control.__retail_select_packing(choice))
 				.then(() => { delete control.__retail_failed_packing_choice; })
@@ -590,7 +605,9 @@
 		// typing into the row, not a quantity to add.
 		const barcode = String(scan.barcode || scan.search_value || "").trim();
 		const requested = flt(scan.qty);
-		const increment = requested > 0 && String(Math.round(requested)) !== barcode ? requested : 1;
+		const magnitude = Math.abs(requested);
+		const increment = (frm.doc.is_return ? -1 : 1) *
+			(magnitude > 0 && String(Math.round(magnitude)) !== barcode ? magnitude : 1);
 		row.qty = previous + increment;
 		if (row.received_qty != null && flt(row.received_qty) === previous) row.received_qty = row.qty;
 		stockFields(row);
@@ -910,4 +927,28 @@
 			}, true);
 		},
 	});
+})();
+
+// Retail purchase return columns: live-worker quantity fallback.
+(() => {
+    for (const doctype of ["Purchase Order", "Purchase Invoice"]) {
+        frappe.ui.form.on(doctype, {
+            async refresh(frm) {
+                const field = "custom_returned_stock_qty";
+                if (frm.doc.docstatus !== 1 || frm.doc.is_return ||
+                    frm.doc.__onload?.retail_return_columns_loaded ||
+                    !frm.fields_dict.items?.grid.fields_map[field]) return;
+                const name = frm.doc.name;
+                const token = {};
+                frm.__retail_return_quantity_request = token;
+                const response = await frappe.call({
+                    method: "retail.purchase_return_columns.get_returned_stock_quantities",
+                    args: {doctype, name},
+                });
+                if (frm.doc.name !== name || frm.__retail_return_quantity_request !== token) return;
+                for (const row of frm.doc.items || []) row[field] = response.message?.[row.name] ?? 0;
+                for (const row of frm.fields_dict.items.grid.grid_rows || []) row.refresh_field(field);
+            },
+        });
+    }
 })();

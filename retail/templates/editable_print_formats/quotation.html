@@ -11,7 +11,7 @@
 <div class="quotation-container">
 
 
-    
+
 
     {% if doc.docstatus == 0 %}
         <div class="draft-watermark">
@@ -20,15 +20,15 @@
     {% endif %}
 
 
-    
 
 
-    
-
-    
 
 
-    
+
+
+
+
+
 
     {% set fixed_letterhead = letter_head if not no_letterhead else '' %}
 
@@ -39,7 +39,7 @@
     {% endif %}
 
 
-    
+
 
     <table class="retail-title-table"><tr>
             <td class="retail-title-rule"><div></div></td>
@@ -49,7 +49,7 @@
         <div class="retail-document-number"># {{ doc.name }}</div>
 
 
-    
+
 
     <table class="information-table">
         <tr>
@@ -86,7 +86,7 @@
                 {% endif %}
 
 
-                
+
 
 
                 <div class="subject-section">
@@ -135,10 +135,10 @@
                     </tr>
 
 
-                    
 
 
-                    
+
+
 
                 </table>
 
@@ -147,14 +147,12 @@
     </table>
 
 
-    
+
 
     <table class="item-table">
         <thead>
             <tr>
-                <th class="col-number">
-                    {{ _("Sr") }}<br>{{ _("No") }}
-                </th>
+                <th class="col-number">{{ _("No.") }}</th>
 
                 <th class="col-image"></th>
 
@@ -203,7 +201,7 @@
                             >
                         {% else %}
 
-                            
+
 
                         {% endif %}
                     </td>
@@ -216,7 +214,7 @@
                         </div>
 
 
-                        
+
 
 
                         {% if item.description %}
@@ -242,7 +240,7 @@
                         {% endif %}
 
 
-                        
+
 
                     </td>
 
@@ -282,7 +280,7 @@
     </table>
 
 
-    
+
 
     <table class="summary-table">
         <tr>
@@ -360,7 +358,7 @@
     </table>
 
 
-    
+
 
     <table class="amount-words-table">
         <tr>
@@ -377,7 +375,7 @@
     </table>
 
 
-    
+
 
     <div class="customer-notes-section">
 
@@ -396,10 +394,10 @@
     </div>
 
 
-    
 
 
-    
+
+
 
     <div class="terms-section">
 
@@ -443,7 +441,7 @@
     </div>
 
 
-    
+
 
     {% set fixed_footer = footer if not no_letterhead else '' %}
 
@@ -454,9 +452,9 @@
     {% endif %}
 
 
-    
 
-    
+
+
 
 
 </div>

@@ -527,6 +527,16 @@ Retail reports also add sold/transaction UOM, recorded barcode, packing name and
 
 Save changed records without deleting records missing from a changes-only reply. Replace each returned item's full `packings` list and the full `scale_barcode_formats` list. Refresh all masters regularly because permission and customer-balance changes may not appear in a changes-only download.
 
+Deleted sales Items are also returned in the existing `items` array with `disabled: 1`, in both general and counter-specific master downloads. No separate deletion array or client deletion operation is required. The row retains its Item ID, code, name, barcode, UOM and public master fields from the saved document. Its nested `packings` and corresponding top-level `packing_details` rows are also sent with `disabled: 1`. Serial/batch availability is empty; warehouse stock is zero, or null without a selected warehouse. Upsert these rows using the existing disabled-item handling and prevent new selection; retain historical invoice lines and pending transaction data.
+
+For deleted rows, `modified` and `modified_on` are the deletion time, and `modified_after` selects deletions after that time. Retail retains the snapshot in `POS Deleted Item` in the same transaction as native Item deletion. A restored or recreated live Item takes precedence over its saved deletion record. The migration imports historical sales-item snapshots still available in Frappe's `Deleted Document`; previously purged snapshots cannot be reconstructed. Run one full master download after adopting this change to pick up older deletions that predate the current cursor. Ordinary full downloads continue to include the retained disabled rows.
+
+Customer masters follow the same disabled-row rule. The existing `customers` array now includes `disabled` for every row: an enabled Customer has `disabled: 0`, a disabled Customer has `disabled: 1`, and a deleted Customer is returned from its saved snapshot with `disabled: 1`. This applies with and without counter context, for both full and incremental downloads. There is no separate deletion array. Upsert by `name` and prevent new selection when disabled; retain historical bills and pending transactions. Re-enabling a live Customer sends `disabled: 0` on its next modified update.
+
+For deleted Customers, `modified` is the deletion time. Native Customer deletion records a durable `POS Deleted Customer` snapshot in the same transaction. Restored/recreated live records take precedence. Migration imports available historical Customer snapshots from `Deleted Document`; run one full master download after adopting the change to receive deletions older than the existing cursor. Already purged historical snapshots cannot be reconstructed.
+
+Existing live Customers, including disabled ones, retain the normal Company-specific credit and promotion enrichment. Deleted Customer rows retain only public identity fields from the snapshot. With counter context, their credit/receivable/settlement availability fields are zero and credit-note, loyalty and voucher lists are empty, solely to deactivate cached availability; these values do not adjust or replace accounting records. General Customer rows continue to omit Company-specific financial/promotion fields.
+
 ### Set cashier PIN
 
 `POST /api/method/retail.api.pos_sync.set_cashier_quick_pin`
@@ -924,7 +934,7 @@ Example item/payment fields, alongside the usual branch, counter, cashier, date 
 }
 ```
 
-Positive net bills collect money; negative bills refund money. Send only the actual net tender in `payments`. Refund amounts may be negative or positive magnitudes; the response normalizes them to negative. Zero bills send `payments: []` and `exchange_mode_of_payment` (for example `CARD`) identifying the configured tender account for the offset. Exchanges currently require full settlement: no residual credit balance. Gift voucher issuance/redemption and explicit header `taxes[]` are unsupported in exchange payloads; send VAT per item. If `rounded_total` is provided, it must equal the signed item total.
+Positive net bills collect money; negative bills refund money. Send only the actual net tender in `payments`. Refund amounts may be negative or positive magnitudes; the response normalizes them to negative. Zero bills send `payments: []` and `exchange_mode_of_payment` (for example `CARD`) identifying the configured tender account for the offset. Exchanges currently require full settlement: no residual credit balance. Gift voucher issuance/redemption and explicit header `taxes[]` are unsupported in exchange payloads; send VAT per item. If `rounded_total` is provided, it must equal the signed item total plus signed `item_roundoff` adjustments.
 
 ERP receives a sale POS Invoice, one return POS Invoice per original sale, and a standalone return POS Invoice for any items without an original reference. Each posts immediately to its own Sales Invoice/credit note and stock/GL entries. Gross tenders offset through the same payment account; their net is exactly the actual collection/refund. These component tenders must not be treated as separate customer collections. The primary component uses the receipt external reference; auxiliary returns receive deterministic internal references. Components share the customer's bill number. The immutable sync operation retains the complete original receipt.
 
@@ -6431,3 +6441,19 @@ Verification: five focused master-envelope/query tests passed. Read-only checks 
 `get_pos_master_data` includes `stock_entry_types` and `stock_reconciliation_purposes` immediately after `counters`, with or without branch/counter context. Both are complete replacement lists on every download, including when `modified_after` is supplied.
 
 `stock_entry_types` contains all actual Stock Entry Type records, including custom types, as `{ "name": "Damage", "purpose": "Material Issue" }` (illustrative). Display `name` and submit the selected value as `stock_entry_type`. `stock_reconciliation_purposes` contains the nonblank options from the site metadata for Stock Reconciliation Purpose; display and submit the selected string as `purpose`. Existing posting permissions and server validation still apply.
+
+
+### Signed item rounding
+
+`items[].item_roundoff` is a signed line adjustment, applied once per row,
+not multiplied by quantity. Positive and negative values are supported on
+sales, returns and mixed exchanges without changing their supplied sign.
+The payable total is the sum of net amounts, VAT and signed item round-off
+(plus delivery where supported). Net amounts and VAT remain unchanged.
+Without `rounded_total`, `grand_total` is the final payable including rounding.
+With `rounded_total`, that field is the final payable; `grand_total` may be
+unrounded or already final. `rounding_adjustment`, if supplied, must equal
+the sum of item round-off; it is a summary and is never added twice. ERP
+stores the unrounded amount in `grand_total` and the final payable in
+`rounded_total`, using its rounding account for the difference. Existing
+payloads without `item_roundoff` retain their previous behavior.

@@ -1020,17 +1020,26 @@ def _operator_master_rows(branch=None, modified_after=None):
 	return add_operator_privileges(rows)
 
 
-def _customer_master_rows(company, modified_filter=None):
+def _master_customer_fields():
+	return ["name", "customer_name", "customer_group", "territory", "custom_sales_person", "disabled", "modified"]
+
+
+def _customer_master_rows(company=None, modified_filter=None):
+	from retail.pos_deleted_customers import deleted_master_customers
+
 	modified_filter = modified_filter or []
 	customers = frappe.get_all(
 		"Customer",
-		filters=[["disabled", "=", 0], *modified_filter],
-		fields=["name", "customer_name", "customer_group", "territory", "custom_sales_person", "modified"],
+		filters=modified_filter,
+		fields=_master_customer_fields(),
 		limit_page_length=0,
 	)
+	deleted = deleted_master_customers(company, modified_filter)
+	if not company:
+		return customers + deleted
 
 	if not customers:
-		return customers
+		return deleted
 
 	sales_person_ids = list({row.custom_sales_person for row in customers if row.custom_sales_person})
 	sales_people = {
@@ -1089,7 +1098,7 @@ def _customer_master_rows(company, modified_filter=None):
 	add_credit_note_snapshots(customers, company, "name")
 	from retail.customer_promotions import add_customer_promotions
 	add_customer_promotions(customers, company)
-	return customers
+	return customers + deleted
 
 
 def _hash_quick_pin(quick_pin, salt):
@@ -1582,9 +1591,7 @@ def _general_pos_master_data(branch=None, counter_code=None, modified_after=None
 		"promo_prices": [],
 		"buy_x_get_y_promotions": [],
 		"gift_voucher_promotions": [],
-		"customers": frappe.get_all("Customer", filters=[["disabled", "=", 0], *modified_filter],
-			fields=["name", "customer_name", "customer_group", "territory", "custom_sales_person", "modified"],
-			limit_page_length=0),
+		"customers": _customer_master_rows(None, modified_filter),
 		"suppliers": _supplier_master_rows(modified_filter),
 		"warehouses": _warehouse_master_rows(modified_filter),
 		"batches": _batch_master_rows(modified_filter),
@@ -1597,12 +1604,8 @@ def _general_pos_master_data(branch=None, counter_code=None, modified_after=None
 	}, None, known_items=catalog["items"])
 
 
-def _catalog_master_data(warehouse, modified_after=None):
-	"""Shared item/packing/stock payload; caller must authorize the warehouse."""
-	modified_filter = [["modified", ">", modified_after]] if modified_after else []
-	# Filter related rows too, including independently modified barcodes/prices.
-	sales_item_codes = frappe.get_all("Item", filters={"is_sales_item": 1}, pluck="name")
-	packing_fields = [
+def _master_packing_fields():
+	return [
 		"name",
 		"packing_code",
 		"packing_name",
@@ -1626,34 +1629,9 @@ def _catalog_master_data(warehouse, modified_after=None):
 		"packing_margin",
 		"modified",
 	]
-	packing_filters = [
-		["parenttype", "=", "Item"],
-		["parentfield", "=", "custom_retail_packing_detail"],
-		["parent", "in", sales_item_codes],
-	]
-	if modified_after:
-		packing_filters.append(["modified", ">", modified_after])
-	packing_details = frappe.get_all(
-		"Retail Packing Detail",
-		filters=packing_filters,
-		fields=packing_fields,
-		order_by="parent asc, idx asc",
-		limit_page_length=0,
-	)
-	packing_parent_items = sorted({row.item_code for row in packing_details if row.item_code})
-	item_or_filters = None
-	if modified_after:
-		item_or_filters = [["modified", ">", modified_after]]
-		# Serial availability changes independently of Item.modified. Always
-		# resend serialized items, including an empty list after the last sale.
-		item_or_filters.append(["has_serial_no", "=", 1])
-		item_or_filters.append(["has_batch_no", "=", 1])
-		if packing_parent_items:
-			item_or_filters.append(["name", "in", packing_parent_items])
-	item_price_fields = ["name", "item_code", "price_list", "uom", "currency", "price_list_rate", "modified"]
-	if frappe.db.has_column("Item Price", "custom_barcode"):
-		item_price_fields.insert(-1, "custom_barcode as barcode")
 
+
+def _master_item_fields():
 	item_fields = [
 		"name",
 		"item_code",
@@ -1691,6 +1669,44 @@ def _catalog_master_data(warehouse, modified_after=None):
 		item_fields.append("custom_sales_rate_includes_vat as sales_rate_includes_vat")
 
 	item_fields.append("custom_sales_gross_rate as selling_gross_rate")
+	return item_fields
+
+
+def _catalog_master_data(warehouse, modified_after=None):
+	"""Shared item/packing/stock payload; caller must authorize the warehouse."""
+	modified_filter = [["modified", ">", modified_after]] if modified_after else []
+	# Filter related rows too, including independently modified barcodes/prices.
+	sales_item_codes = frappe.get_all("Item", filters={"is_sales_item": 1}, pluck="name")
+	packing_fields = _master_packing_fields()
+	packing_filters = [
+		["parenttype", "=", "Item"],
+		["parentfield", "=", "custom_retail_packing_detail"],
+		["parent", "in", sales_item_codes],
+	]
+	if modified_after:
+		packing_filters.append(["modified", ">", modified_after])
+	packing_details = frappe.get_all(
+		"Retail Packing Detail",
+		filters=packing_filters,
+		fields=packing_fields,
+		order_by="parent asc, idx asc",
+		limit_page_length=0,
+	)
+	packing_parent_items = sorted({row.item_code for row in packing_details if row.item_code})
+	item_or_filters = None
+	if modified_after:
+		item_or_filters = [["modified", ">", modified_after]]
+		# Serial availability changes independently of Item.modified. Always
+		# resend serialized items, including an empty list after the last sale.
+		item_or_filters.append(["has_serial_no", "=", 1])
+		item_or_filters.append(["has_batch_no", "=", 1])
+		if packing_parent_items:
+			item_or_filters.append(["name", "in", packing_parent_items])
+	item_price_fields = ["name", "item_code", "price_list", "uom", "currency", "price_list_rate", "modified"]
+	if frappe.db.has_column("Item Price", "custom_barcode"):
+		item_price_fields.insert(-1, "custom_barcode as barcode")
+
+	item_fields = _master_item_fields()
 
 	items = frappe.get_all(
 		"Item",
@@ -1755,6 +1771,11 @@ def _catalog_master_data(warehouse, modified_after=None):
 
 	_apply_current_stock_to_items(items, warehouse, stock_by_item)
 	_apply_current_stock_to_packings(packing_details, warehouse, stock_by_item)
+
+	from retail.pos_deleted_items import deleted_master_items
+	deleted = deleted_master_items(warehouse, modified_after)
+	items.extend(deleted)
+	packing_details.extend(packing for item in deleted for packing in item["packings"])
 
 	return {
 		"items": items,
@@ -1996,7 +2017,7 @@ def verify_cashier_quick_pin(data=None, **kwargs):
 def create_pos_invoice(data=None, **kwargs):
 	"""Accept item_roundoff on each item, retaining it in the completed payload.
 
-	This receipt value is informational; supplied amounts and totals remain authoritative.
+	Signed item round-off is applied once through ERP rounding fields; totals must reconcile.
 	"""
 	_assert_pos_user()
 	payload = _as_dict(data, **kwargs)

@@ -7,27 +7,27 @@
 
 <div class="invoice-container">
 
-    
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     {% set fixed_letterhead = letter_head if not no_letterhead else '' %}
 
 {% if fixed_letterhead %}
@@ -35,11 +35,11 @@
         {{ fixed_letterhead }}
     </div>
 {% endif %}
-    
-    
 
 
-    
+
+
+
     <div class="title-row">
         <div class="title-line"></div>
 
@@ -54,7 +54,7 @@
         <div class="title-line"></div>
     </div>
 
-    
+
     <table class="information-table">
         <tr>
             <td class="customer-section">
@@ -122,19 +122,19 @@
         </tr>
     </table>
 
-    
+
     <table class="item-table">
         <thead>
             <tr>
-                <th class="col-number">{{ _("Sr No") }}</th>
+                <th class="col-number">{{ _("No.") }}</th>
                 <th class="col-description">{{ _("Item Name") }}</th>
                 <th class="col-qty">{{ _("Qty / UOM") }}</th>
-                {% if not doc.get("custom_trading_vat_disabled") %}<th class="col-tax-rate">{{ _("VAT") }}%</th>{% endif %}
-                {% if not doc.get("custom_trading_vat_disabled") %}<th class="col-tax">{{ _("VAT") }}</th>{% endif %}
-                <th class="col-rate">{{ _("Rate") if doc.get("custom_trading_vat_disabled") else _("Rate Excl. VAT") }}</th>
-                {% if not doc.get("custom_trading_vat_disabled") %}<th class="col-rate-incl">{{ _("Rate Incl. VAT") }}</th>{% endif %}
-                {% if not doc.get("custom_trading_vat_disabled") %}<th class="col-amount-excl">{{ _("Total Excl. VAT") }}</th>{% endif %}
-<th class="col-amount">{{ _("Amount") if doc.get("custom_trading_vat_disabled") else _("Total Incl. VAT") }}</th>
+                {% if not doc.get("custom_trading_vat_disabled") %}<th class="col-tax-rate">{{ _("VAT %") }}</th>{% endif %}
+                {% if not doc.get("custom_trading_vat_disabled") %}<th class="col-tax">{{ _("VAT Amt.") }}</th>{% endif %}
+                <th class="col-rate">{{ _("Rate") if doc.get("custom_trading_vat_disabled") else _("Rate") ~ "<br>" ~ _("Excl. VAT") }}</th>
+                {% if not doc.get("custom_trading_vat_disabled") %}<th class="col-rate-incl">{{ _("Rate") }}<br>{{ _("Incl. VAT") }}</th>{% endif %}
+                {% if not doc.get("custom_trading_vat_disabled") %}<th class="col-amount-excl">{{ _("Total") }}<br>{{ _("Excl. VAT") }}</th>{% endif %}
+<th class="col-amount">{{ _("Amount") if doc.get("custom_trading_vat_disabled") else _("Total") ~ "<br>" ~ _("Incl. VAT") }}</th>
             </tr>
         </thead>
 
@@ -196,28 +196,12 @@
                     </td>
                 </tr>
 
-{% if loop.index % 22 == 0 and not loop.last %}
-</tbody></table>
-<table class="item-table retail-item-table-continuation"><thead>
-            <tr>
-                <th class="col-number">{{ _("Sr No") }}</th>
-                <th class="col-description">{{ _("Item Name") }}</th>
-                <th class="col-qty">{{ _("Qty / UOM") }}</th>
-                {% if not doc.get("custom_trading_vat_disabled") %}<th class="col-tax-rate">{{ _("VAT") }}%</th>{% endif %}
-                {% if not doc.get("custom_trading_vat_disabled") %}<th class="col-tax">{{ _("VAT") }}</th>{% endif %}
-                <th class="col-rate">{{ _("Rate") if doc.get("custom_trading_vat_disabled") else _("Rate Excl. VAT") }}</th>
-                {% if not doc.get("custom_trading_vat_disabled") %}<th class="col-rate-incl">{{ _("Rate Incl. VAT") }}</th>{% endif %}
-                {% if not doc.get("custom_trading_vat_disabled") %}<th class="col-amount-excl">{{ _("Total Excl. VAT") }}</th>{% endif %}
-<th class="col-amount">{{ _("Amount") if doc.get("custom_trading_vat_disabled") else _("Total Incl. VAT") }}</th>
-            </tr>
-        </thead><tbody>
-{% endif %}
 {% endfor %}
         </tbody>
-    
+
     </table>
 
-    
+
 </div>
 
 <div class="retail-invoice-summary">
@@ -290,7 +274,7 @@
         </tr>
     </table>
 
-    
+
     <div class="terms-section">
         <div class="terms-title">{{ _("Terms & Conditions") }}</div>
 

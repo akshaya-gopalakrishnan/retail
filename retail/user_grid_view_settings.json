@@ -210,6 +210,10 @@
       {
         "columns": 1,
         "fieldname": "custom_sell_margin_pct"
+      },
+      {
+        "fieldname": "custom_returned_stock_qty",
+        "columns": 2
       }
     ]
   },
@@ -254,6 +258,10 @@
       {
         "columns": 1,
         "fieldname": "amount"
+      },
+      {
+        "fieldname": "custom_returned_stock_qty",
+        "columns": 2
       }
     ]
   },
@@ -343,6 +351,10 @@
       {
         "columns": 1,
         "fieldname": "custom_sell_margin_pct"
+      },
+      {
+        "fieldname": "returned_qty",
+        "columns": 2
       }
     ]
   },

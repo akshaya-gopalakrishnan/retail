@@ -1,0 +1,59 @@
+{%
+ const settings = typeof print_settings === "undefined" ? {} : print_settings;
+ const portrait = settings.orientation === "Portrait";
+ const applied_filters = report.get_filter_values();
+ const company = report.retail_print_company || {};
+ const escape = value => frappe.utils.escape_html(String(value == null ? "" : value));
+ const date = value => value ? frappe.datetime.str_to_user(value) : "";
+ const numeric = col => ["Currency", "Float", "Int", "Percent"].includes(col.fieldtype);
+ const total = row => !!row.is_total_row || row.party === "Total";
+ const rows = data.filter(row => row.party || row.is_total_row);
+ const entries = rows.filter(row => !total(row));
+ const lookup = Object.fromEntries(report.columns.filter(col => col.fieldname && !col.hidden).map(col => [col.fieldname,col]));
+ const metadata = row => report.retail_print_parties?.[row.party];
+ const name = row => metadata(row)?.supplier_name || row.party_name || row.supplier_name || row.party || "";
+ const trn = row => metadata(row) ? metadata(row).tax_id || __("Not recorded") : row.tax_id || __("Not available");
+ const currency = [...new Set(entries.map(row => row.currency).filter(Boolean))];
+ const money_fields = ["advance", "invoiced", "paid", "credit_note", "outstanding", "gl_balance", "diff", "future_amount", "remaining_balance"];
+ const labels = {advance: __("Advance"),invoiced: __("Invoiced"),paid: __("Paid"),credit_note: __("Debit Note"),outstanding: __("Outstanding")};
+ const picked = !!settings.pick_columns;
+ const primary = [{fieldname:"party",label:__("Party Name"),fieldtype:"Data"}, {fieldname:"tax_id",label:__("TRN"),fieldtype:"Data"}, ...money_fields.filter(field => lookup[field]).map(field => ({...lookup[field],label:labels[field] || lookup[field].label}))];
+ if (currency.length > 1 || applied_filters.in_party_currency) primary.push({fieldname:"currency",label:__("Currency"),fieldtype:"Data"});
+ const selected = picked ? columns.filter(col => col.fieldname && settings.columns?.includes(col.fieldname)) : primary;
+ const weight = col => col.fieldname === "party" ? 55 : col.fieldname === "tax_id" ? 44 : numeric(col) ? 30 : 35;
+ const bands = [];
+ let band = [], width = 0;
+ const anchors = selected.filter(col => ["party", "tax_id"].includes(col.fieldname));
+ const anchor_width = anchors.reduce((sum,col) => sum + weight(col),0);
+ for (const col of selected.filter(col => !anchors.includes(col))) {
+   if (band.length && width + weight(col) + anchor_width > (portrait ? 240 : 320)) { bands.push([...anchors,...band]); band = []; width = 0; }
+   band.push(col); width += weight(col);
+ }
+ if (band.length || anchors.length) bands.push([...anchors,...band]);
+ const cell = (row,col) => col.fieldname === "party" ? escape(name(row)) : col.fieldname === "tax_id" ? escape(trn(row)) : col.fieldtype === "Date" ? escape(date(row[col.fieldname])) : numeric(col) ? row[col.fieldname] == null ? "—" : format_number(row[col.fieldname],null,col.precision ?? 2) : escape(row[col.fieldname]);
+ const extra_filters = Object.entries(applied_filters).filter(([field,value]) => !["company","report_date","range","ageing_based_on","calculate_ageing_with"].includes(field) && value && (!Array.isArray(value) || value.length));
+%}
+<style>
+ @page { size: A4 {%= portrait ? "portrait" : "landscape" %}; margin: 9mm 10mm 17mm; }
+ .print-format { margin-top: {%= settings.repeat_header_footer && settings.letter_head ? "32mm" : "9mm" %}; }
+</style>
+<section class="retail-payable-report" data-orientation="{%= portrait ? 'Portrait' : 'Landscape' %}">
+ <table class="retail-payable-title"><tr><td class="retail-payable-rule"><div></div></td><td class="retail-payable-heading"><h1>{%= __("Accounts Payable Summary") %}</h1></td><td class="retail-payable-rule"><div></div></td></tr></table>
+ <div class="retail-payable-context"><strong>{%= __("As of") %}:</strong> {%= escape(date(applied_filters.report_date)) %}<span><strong>{%= __("Currency") %}:</strong> {%= escape(currency.length > 1 || applied_filters.in_party_currency ? __("As shown") : company.default_currency || currency[0]) %}</span></div>
+ {% if (settings.include_filters) { %}<div class="retail-payable-meta" data-report-filters><div><strong>{%= __("Company") %}:</strong> {%= escape(company.company_name || applied_filters.company) %}</div>{% for (const [field,value] of extra_filters) { %}<span><strong>{%= escape(report.get_filter(field)?.df.label || field) %}:</strong> {%= escape(field === "party" ? (Array.isArray(value) ? value : [value]).map(party => name({party})).join(", ") : Array.isArray(value) ? value.join(", ") : value) %}</span>{% } %}</div>{% } %}
+ {% for (const band of bands) { const band_width = band.reduce((sum,col) => sum + weight(col),0); let serial = 0; const caption = band.findIndex(col => !numeric(col) && col.fieldname !== "currency"); %}
+ <table class="retail-payable-table">
+ <colgroup><col style="width:4%">{% for (const col of band) { %}<col style="width:{%= weight(col) * 96 / band_width %}%">{% } %}</colgroup>
+ <thead><tr><th class="serial">No.</th>{% for (const col of band) { %}<th class="{%= numeric(col) ? 'number' : 'text' %}">{%= escape(col.label) %}</th>{% } %}</tr></thead>
+ {% for (const row of rows) { const is_total = total(row); %}
+ <tbody class="{%= is_total ? 'retail-payable-total' : 'retail-payable-entry' %}"><tr><td class="serial">{%= is_total ? "" : ++serial %}</td>
+ {% for (let i=0;i<band.length;i++) { const col=band[i]; %}
+ <td class="{%= numeric(col) ? 'number' : 'text' %}">{% if (is_total && !numeric(col) && col.fieldname !== "currency") { %}{%= i === caption ? __("Total") : "" %}{% } else { %}{%= cell(row,col) %}{% } %}</td>
+ {% } %}</tr></tbody>
+ {% } %}
+ {% if (!entries.length) { %}<tbody><tr><td colspan="{%= band.length + 1 %}">{%= __("No outstanding entries found for the selected filters.") %}</td></tr></tbody>{% } %}
+ </table>
+ {% } %}
+ <div class="retail-payable-notes">{%= __("Negative outstanding amounts represent credits or advances.") %}</div>
+ <div class="retail-payable-footer"><div>{%= __("Printed by") %}: {%= escape(frappe.session.user_fullname || frappe.session.user) %} · {%= escape(frappe.datetime.now_datetime()) %}</div><div>{%= __("Parties") %}: {%= entries.length %}</div></div>
+</section>

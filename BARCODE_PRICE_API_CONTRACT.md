@@ -10,6 +10,20 @@ The user needs Item, Item Price and Purchase Invoice read access, access to the
 matched Item and default Company, and Stock Lookup mobile access when configured.
 Set the API user's default Company; currency and company VAT defaults come from it.
 
+`message.item_group` and `message.brand` contain the matched Item's group and brand,
+alongside the existing item fields. An unset brand is returned as stored (blank or null).
+
+`message.disabled` is 0 or 1. Disabled Items are returned by lookup; price updates
+still reject them. `message.current_qty` is the sum of current Bin actual quantities
+in accessible warehouses belonging to the default Company, divided by the barcode's
+conversion factor (quantity in the response UOM).
+
+When no live barcode matches, retained Item snapshots in Deleted Document are searched.
+A matched deleted Item returns `disabled: 1`, `current_qty: 0`, null supplier and
+null price/VAT/source values with `status: "missing_price"` on both price sides.
+Item read permissions still apply. Missing deletion history cannot be reconstructed;
+unknown barcodes still return Barcode not found. Ambiguous deleted matches are rejected.
+
 `message.default_supplier` is read from the matched Item's native Item Defaults
 row for that same Company. When configured it has this shape:
 

@@ -6,7 +6,7 @@
 	const isSales = frm => ["Sales Invoice", "Sales Order", "Quotation"].includes(frm.doc.doctype);
 	const salesParty = frm => frm.doc.doctype === "Quotation" ? frm.doc.party_name : frm.doc.customer;
 	const allowed = frm => panelDoctypes.includes(frm.doc.doctype) && Number(frm.doc.docstatus) === 0
-		&& !frm.doc.is_return && !frm.doc.is_internal_supplier && (!isSales(frm) || (!frm.doc.is_internal_customer && !frm.doc.is_pos)) && frm.perm?.[0]?.write;
+		&& (!frm.doc.is_return || ["Sales Invoice", "Purchase Invoice"].includes(frm.doc.doctype)) && !frm.doc.is_internal_supplier && (!isSales(frm) || (!frm.doc.is_internal_customer && !frm.doc.is_pos)) && frm.perm?.[0]?.write;
 	const editableFields = ["uom", "qty", "custom_foc_qty", "rate", "custom_rate_including_vat",
 		"discount_percentage", "discount_amount", "custom_amount_including_vat", "amount",
 		"custom_upd_sell_price", "custom_new_sell_rate", "custom_new_sell_incl", "batch_no", "serial_no", "schedule_date", "delivery_date"];
@@ -36,8 +36,15 @@
 	}
 
 	class ItemPanel {
+		quantitySign() { return this.frm.doc.is_return ? -1 : 1; }
+		returnValueAllowed(name) {
+			return this.frm.doc.is_return && ["qty", "custom_foc_qty", "amount", "custom_amount_including_vat"].includes(name);
+		}
 		constructor(frm, parent, changed = () => {}) {
 			this.frm = frm;
+			// Item Link validation needs this metadata on the first selection.
+			// Load it alongside form setup rather than after the user presses Enter.
+			frappe.model.with_doctype("Item").catch(error => console.error(error));
 			this.documentName = frm.doc.name;
 			this.generation = 0;
 			frappe.router.on("change", () => {
@@ -108,12 +115,18 @@
 			this.search = this.control(searchCell, {fieldname: "panel_item", fieldtype: "Link", options: "Item", label: __("Item / Barcode"),
 				placeholder: __("Search item / packing"), get_query: () => ({filters: {disabled: 0, [isSales(frm) ? "is_sales_item" : "is_purchase_item"]: 1, has_variants: 0}}),
 				onchange: () => {
-					if (this.syncing) return;
+					if (this.syncing || this.search.__retail_packing_busy) return;
 					const code = this.search.get_value();
+					// Native Link validation can finish after the packing promise.
+					// That selection already owns loading this item, including errors.
+					if (code === this.search.__retail_packing_selected_item) return;
 					if (code && code !== this.row()?.item_code) this.run(() => this.add({item_code: code}));
 				}});
 			this.decorateInput(this.search, "search");
 			this.search.frm = frm;
+			// A standalone panel Link has no grid document or model field. Use
+			// Quick Entry's save callback instead of native grid Link creation.
+			this.search.new_doc = () => this.createItem();
 			window.retail.purchase_packing_search?.bind(this.search, choice => this.run(() => this.add(choice)), isSales(frm));
 			const barcodeLine = $('<div class="pi-entry-barcode-line"></div>').appendTo(searchCell);
 			this.barcode = $('<span class="pi-entry-barcode"></span>').appendTo(barcodeLine);
@@ -159,7 +172,9 @@
 				if (name === "serial_no") { df.fieldtype = "Small Text"; df.placeholder = __("One serial number per line (Shift+Enter for a new line)"); }
 				if (name === "batch_no") df.get_query = () => ({filters: {item: this.row()?.item_code, disabled: 0}});
 				const control = this.controls[name] = this.control(cell, df);
-				if (name === "qty" && frm.doc.doctype === "Purchase Invoice") {
+				if (name === "qty" && ["Purchase Invoice", "Sales Invoice"].includes(frm.doc.doctype)) {
+					// Qty commits on Enter/blur, never on the native 500 ms input debounce.
+					control.$input.off("input");
 					control.$input.on("input.piQtyTyping", () => { this.qtyTyping = true; });
 					control.$input.on("blur.piQtyCommit", () => {
 						this.flushQtyText?.(); this.qtyTyping = false;
@@ -189,6 +204,19 @@
 				event.preventDefault(); event.stopImmediatePropagation(); this.run(() => this.apply());
 			}, true);
 			this.sync(true);
+		}
+
+		createItem() {
+			const generation = this.generation;
+			frappe.route_options = {name_field: this.search.get_label_value()};
+			frappe._from_link = null;
+			frappe.ui.form.make_quick_entry("Item", saved => {
+				const item = saved.doc || saved;
+				if (generation !== this.generation || !item.name) return;
+				frappe.utils.add_link_title?.("Item", item.name, item.item_name);
+				return this.run(() => this.add({item_code: item.name}));
+			});
+			return false;
 		}
 
 		closePicker() {
@@ -391,6 +419,29 @@
 			if (event.target !== input || event.isComposing || event.altKey || event.metaKey) return false;
 			const suffix = ["Enter", "Tab"].includes(event.key) ||
 				(event.ctrlKey && ["j", "m"].includes(event.key.toLowerCase()));
+			if (["Purchase Invoice", "Sales Invoice"].includes(this.frm.doc.doctype)) {
+				// Let the browser insert every character immediately. Observe scanner
+				// bursts without buffering or rewriting normal quantity input.
+				const now = Date.now();
+				if (now - (this.qtyScanLastKey || 0) > 80) this.qtyScanText = "";
+				const buffered = this.qtyScanText || "";
+				const quantityText = /[.,]/.test(buffered) || (/^\d+$/.test(buffered) && buffered.length < 6);
+				if (suffix && buffered.length >= 3 && !quantityText) {
+					event.preventDefault(); event.stopImmediatePropagation();
+					this.qtyScanText = "";
+					if (this.qtyScanOrigin) {
+						input.value = this.qtyScanOrigin.value;
+						input.setSelectionRange(this.qtyScanOrigin.start, this.qtyScanOrigin.end);
+					}
+					if (!event.repeat) this.run(() => this.add({search_value: buffered, barcode: buffered}, true));
+					return true;
+				}
+				if (event.ctrlKey || event.key.length !== 1) { this.qtyScanText = ""; return false; }
+				if (!buffered) this.qtyScanOrigin = {value: input.value, start: input.selectionStart, end: input.selectionEnd};
+				this.qtyScanText = buffered + event.key;
+				this.qtyScanLastKey = now;
+				return false;
+			}
 			const flush = () => {
 				clearTimeout(this.qtyScanTimer);
 				const text = this.qtyScanText || "";
@@ -428,7 +479,7 @@
 		context() {
 			const doc = this.frm.doc;
 			return JSON.stringify([doc.company, doc.supplier, doc.customer, doc.quotation_to, doc.party_name, doc.delivery_date, doc.valid_till, doc.currency, doc.conversion_rate, doc.buying_price_list, doc.selling_price_list,
-				doc.is_pos, doc.pos_profile, doc.custom_van_warehouse, doc.custom_trading_vat_disabled,
+				doc.is_return, doc.return_against, doc.is_pos, doc.pos_profile, doc.custom_van_warehouse, doc.custom_trading_vat_disabled,
 				doc.price_list_currency, doc.plc_conversion_rate, doc.set_warehouse, doc.posting_date, doc.update_stock,
 				doc.transaction_type, doc.tax_category, doc.cost_center, doc.ignore_pricing_rule, doc.transaction_date, doc.schedule_date,
 				(doc.taxes || []).map(t => [t.account_head, t.rate, t.charge_type, t.category, t.included_in_print_rate])]);
@@ -458,12 +509,13 @@
 			if (keepScan && current && current.context === context && !current.message.serial_no &&
 				((barcode && current.row.barcode === barcode) || (scan.item_code === current.row.item_code && scan.uom === current.row.uom))) {
 				this.qtyTyping = false;
-				this.updatePreview("qty", flt(current.row.qty) + 1); this.focusQty(); return;
+				this.updatePreview("qty", flt(current.row.qty) + this.quantitySign()); this.focusQty(); return;
 			}
 			const empty = (this.frm.doc.items || []).find(row => !row.item_code);
 			const {message} = await frappe.call({method: isSales(this.frm) ? "retail.domains.sales.invoice_item_panel.fill_line" : "retail.domains.purchase.line_fill.fill_line", args: {
 				doc: this.frm.doc, item_code: scan.item_code, uom: scan.uom, barcode: scan.barcode,
-				search_value: scan.search_value, child_name: empty?.name || "pi-panel-preview", qty: 1,
+				search_value: scan.search_value, child_name: empty?.name || "pi-panel-preview", qty: this.quantitySign(),
+				...(this.frm.doc.doctype === "Sales Invoice" ? {bundle_vat: 1} : {}),
 			}});
 			// Leaving the document or clearing the panel cancels pending lookups.
 			if (generation !== this.generation) return;
@@ -472,12 +524,17 @@
 			if (message?.scale_barcode_type) frappe.throw(__("Use the standard item entry for this scale barcode."));
 			if (!message?.item_code) frappe.throw(__("Cannot find Item with this barcode or item code."));
 			const row = window.retail.purchaseLine.previewRow(this.frm, message);
+			if (this.frm.doc.is_return) {
+				row.qty = -1;
+				window.retail.purchaseLine.previewAmounts(row, message);
+			}
 			if (this.frm.doc.doctype === "Purchase Order") row.schedule_date = this.frm.doc.schedule_date || "";
 			if (this.frm.doc.doctype === "Sales Order") row.delivery_date = this.frm.doc.delivery_date || "";
 			row.custom_packing_detail = scan.packing_id || "";
 			this.serialItems.set(row.item_code, message.item || {});
 			this.qtyTyping = false;
 			this.draft = {row, message, context, vatRows: this.vatRowsSignature(), childName: empty?.name || "pi-panel-preview"};
+			this.rememberSalesPreview();
 			this.name = null; this.dirtyFields.clear(); this.error = null;
 			this.frm.dirty(); this.sync(true);
 			this.focusQty();
@@ -487,6 +544,7 @@
 			const row = preview.row, message = preview.message;
 			if (isSales(this.frm) && preview.salesBase == null)
 				preview.salesBase = this.salesDiscountBase(row);
+			if (field === "qty" && this.frm.doc.is_return) value = -Math.abs(flt(value));
 			row[field] = value;
 			const qty = flt(row.qty), vat = 1 + flt(message.purchase_vat_rate) / 100;
 			if (field === "custom_rate_including_vat") row.rate = vat ? flt(value) / vat : flt(value);
@@ -514,6 +572,7 @@
 			}
 			window.retail.purchaseLine.previewAmounts(row, message);
 			this.sync(true);
+			if (field === "qty") this.prefetchSalesDraft();
 		}
 		async refreshDraftContext() {
 			const draft = this.draft;
@@ -528,15 +587,21 @@
 			const edits = [...this.dirtyFields].map(name => [name, draft.row[name]]);
 			const {message} = await frappe.call({method: isSales(this.frm) ? "retail.domains.sales.invoice_item_panel.fill_line" : "retail.domains.purchase.line_fill.fill_line", args: {
 				doc: this.frm.doc, item_code: draft.row.item_code, uom: draft.row.uom,
-				barcode: draft.row.barcode, child_name: draft.childName, qty: 1,
+				barcode: draft.row.barcode, child_name: draft.childName, qty: this.quantitySign(),
+				...(this.frm.doc.doctype === "Sales Invoice" ? {bundle_vat: 1} : {}),
 			}});
 			if (context !== this.context()) frappe.throw(__("Document settings are still updating. Try adding the item again."));
 			if (message?.item_code !== draft.row.item_code) frappe.throw(__("Cannot resolve the selected item for this document."));
 			const row = window.retail.purchaseLine.previewRow(this.frm, message);
+			if (this.frm.doc.is_return) {
+				row.qty = -1;
+				window.retail.purchaseLine.previewAmounts(row, message);
+			}
 			if (this.frm.doc.doctype === "Purchase Order") row.schedule_date = this.frm.doc.schedule_date || "";
 			if (this.frm.doc.doctype === "Sales Order") row.delivery_date = this.frm.doc.delivery_date || "";
 			row.custom_packing_detail = draft.row.custom_packing_detail;
 			this.draft = {...draft, row, message, context, vatRows: this.vatRowsSignature()};
+			this.rememberSalesPreview();
 			this.updatePreview("qty", draft.row.qty);
 			for (const [name, value] of edits) {
 				if (isSales(this.frm) && ["rate", "custom_rate_including_vat", "amount", "custom_amount_including_vat", "discount_percentage", "discount_amount"].includes(name)) continue;
@@ -617,10 +682,10 @@
 				this.dirtyFields.add("schedule_date");
 			}
 			for (const [name, control] of Object.entries(this.controls)) {
-				if (!control.df.read_only && ["Float", "Currency", "Percent"].includes(control.df.fieldtype) && flt(draft.row[name]) < 0)
+				if (!control.df.read_only && ["Float", "Currency", "Percent"].includes(control.df.fieldtype) && flt(draft.row[name]) < 0 && !this.returnValueAllowed(name))
 					frappe.throw(__("Quantities and rates cannot be negative."));
 			}
-			if (qty <= 0) frappe.throw(__("Qty must be greater than zero."));
+			if (qty * this.quantitySign() <= 0) frappe.throw(__(this.frm.doc.is_return ? "Return Qty must be less than zero." : "Qty must be greater than zero."));
 			this.validateSerials(draft.row, draft.message.item);
 			const preparedEdits = [...this.dirtyFields].map(name => [name, draft.row[name]]);
 			if (!this.dirtyFields.has("qty")) preparedEdits.push(["qty", qty]);
@@ -641,7 +706,7 @@
 						if (qtyEdit >= 0) preparedEdits.splice(qtyEdit, 1);
 					} else {
 						row = (this.frm.doc.items || []).find(item => !item.item_code) || this.frm.add_child("items");
-						const message = {...draft.message, qty: 1};
+						const message = {...draft.message, qty: this.quantitySign()};
 						if (message.vat_tax?.item_tax_rates) message.vat_tax = {...message.vat_tax,
 							item_tax_rates: {...message.vat_tax.item_tax_rates, [row.name]: message.vat_tax.item_tax_rates[draft.childName]}};
 						window.retail.purchaseLine.applyPrepared(this.frm, row, message);
@@ -674,7 +739,7 @@
 		async applySalesDraft() {
 			const generation = this.generation;
 			const draft = this.draft, qty = flt(draft.row.qty);
-			if (qty <= 0) frappe.throw(__("Qty must be greater than zero."));
+			if (qty * this.quantitySign() <= 0) frappe.throw(__(this.frm.doc.is_return ? "Return Qty must be less than zero." : "Qty must be greater than zero."));
 			if (this.frm.doc.update_stock) this.validateSerials(draft.row, draft.message.item);
 			if (this.frm.doc.doctype === "Sales Order") {
 				draft.row.delivery_date ||= this.frm.doc.delivery_date || "";
@@ -682,7 +747,7 @@
 			}
 			const edits = [...this.dirtyFields].map(name => [name, draft.row[name]]);
 			for (const [name, value] of edits) {
-				if (["Float", "Currency", "Percent"].includes(this.controls[name].df.fieldtype) && flt(value) < 0)
+				if (["Float", "Currency", "Percent"].includes(this.controls[name].df.fieldtype) && flt(value) < 0 && !this.returnValueAllowed(name))
 					frappe.throw(__("Quantities and rates cannot be negative."));
 			}
 			let row = null;
@@ -698,41 +763,136 @@
 			const context = this.context();
 			// Resolve native customer pricing for the final quantity, including
 			// quantity rules, before installing the prepared row and explicit edits.
-			const {message} = await frappe.call({method: "retail.domains.sales.invoice_item_panel.fill_line", args: {
-				doc: this.frm.doc, item_code: draft.row.item_code, uom: draft.row.uom,
-				barcode: draft.row.barcode, qty: totalQty, child_name: target?.name || draft.childName,
-			}});
+			const message = this.frm.doc.doctype === "Sales Invoice"
+				? await this.resolveSalesPreparation(draft)
+				: (await frappe.call({method: "retail.domains.sales.invoice_item_panel.fill_line", args: {
+					doc: this.frm.doc, item_code: draft.row.item_code, uom: draft.row.uom,
+					barcode: draft.row.barcode, qty: totalQty, child_name: target?.name || draft.childName, bundle_vat: 1,
+				}})).message;
 			if (generation !== this.generation) return;
 			if (context !== this.context()) frappe.throw(__("Document settings changed. Try adding the item again."));
 			if (message?.item_code !== draft.row.item_code) frappe.throw(__("Cannot resolve the selected item."));
 			row ||= target || this.frm.add_child("items");
-			window.retail.purchaseLine.applyPrepared(this.frm, row, {
-				...message, qty: totalQty, details: {...message.details, ...existingPricing},
+			// Reuse only the fresh final-quantity response during this commit.
+			// Special invoice VAT contexts retain their normal read path.
+			this.preparedPurchase = !this.frm.doc.is_consolidated && !this.frm.doc.return_against ? {message} : null;
+			this.reads = new Map(); this.frm.__retail_active_pi_panel = this;
+			try {
+				const commit = async () => {
+					window.retail.purchaseLine.applyPrepared(this.frm, row, {
+						...message, qty: totalQty, details: {...message.details, ...existingPricing},
+					});
+					row.custom_packing_detail = draft.row.custom_packing_detail;
+					for (const field of ["batch_no", "serial_no"]) {
+						if (draft.row[field] && !edits.some(([name]) => name === field)) edits.push([field, draft.row[field]]);
+					}
+					await window.retail.purchaseLine.ready(row);
+					await this.ready(row);
+					if (this.preparedPurchase && context === this.context()) {
+						this.preparedPurchase.vat = this.prepareSalesVat(message, row, target?.name || draft.childName);
+					}
+					// Quantity was applied above; a repeated scan must add to an existing row.
+					const prepared = edits.filter(([name]) => name !== "qty");
+					// A matching row can have a different quantity or margin. Apply the
+					// staged unit rate last so native totals and discounts match the entry.
+					if (edits.some(([name]) => ["rate", "custom_rate_including_vat", "amount",
+						"custom_amount_including_vat", "discount_percentage", "discount_amount"].includes(name))) {
+						const rateIndex = prepared.findIndex(([name]) => name === "rate");
+						if (rateIndex >= 0) prepared.splice(rateIndex, 1);
+						prepared.push(["rate", draft.row.rate]);
+					}
+					this.salesPricing = draft;
+					this.draft = null; this.name = row.name;
+					this.dirtyFields = new Set(prepared.map(([name]) => name));
+					await this.ready(row);
+					await this.applyEdits(false, prepared);
+					// applyEdits already awaits VAT/totals and refreshes the grid when
+					// fields were edited. Plain additions still need that finalization.
+					if (!prepared.length) {
+						await window.retail.transaction_items?.flushVatTaxRows?.(this.frm, this.preparedPurchase?.vat);
+						this.frm.refresh_field("items");
+					}
+					this.clear(); this.changed(); this.focusScan();
+				};
+				const batch = window.retail.transaction_items?.withTrackingUpdates;
+				if (this.frm.doc.doctype === "Sales Invoice" && batch) await batch(this.frm, commit);
+				else await commit();
+			} finally {
+				this.preparedPurchase = null; this.reads = null; delete this.frm.__retail_active_pi_panel;
+			}
+		}
+
+
+		salesPreparationTarget(draft) {
+			let row = !draft.row.serial_no && !draft.row.batch_no
+				? window.retail.purchaseLine.lineMatch(this.frm, draft.row) : null;
+			if (row && (row.sales_order || row.delivery_note || row.sales_invoice || row.batch_no || row.serial_no)) row = null;
+			const target = row || (this.frm.doc.items || []).find(item => !item.item_code);
+			return {qty: flt(row?.qty) + flt(draft.row.qty), childName: target?.name || draft.childName};
+		}
+		salesPreparationKey(draft, target = this.salesPreparationTarget(draft)) {
+			// This is a staged form entry, never an across-item/master price cache.
+			// Any document/business-field change invalidates its prepared result.
+			return JSON.stringify([this.frm.doc, draft.row.item_code, draft.row.uom,
+				draft.row.barcode, target.qty, target.childName], (key, value) =>
+				key.startsWith("__") || typeof value === "function" ? undefined : value);
+		}
+		rememberSalesPreview() {
+			if (this.frm.doc.doctype !== "Sales Invoice" || !this.draft ||
+				this.frm.doc.is_consolidated || this.frm.doc.return_against) return;
+			const draft = this.draft, target = this.salesPreparationTarget(draft);
+			if (target.qty === this.quantitySign()) draft.salesPreparation = {key: this.salesPreparationKey(draft, target), message: draft.message};
+			else this.prefetchSalesDraft();
+		}
+		prefetchSalesDraft() {
+			if (this.frm.doc.doctype !== "Sales Invoice" || !this.draft) return;
+			const draft = this.draft, key = this.salesPreparationKey(draft), generation = this.generation;
+			this.resolveSalesPreparation(draft).catch(() => {
+				if (generation !== this.generation || this.draft !== draft ||
+					key !== this.salesPreparationKey(draft)) return;
+				this.status.text(__("Could not refresh item pricing. Use Add Item to retry."));
 			});
-			row.custom_packing_detail = draft.row.custom_packing_detail;
-			for (const field of ["batch_no", "serial_no"]) {
-				if (draft.row[field] && !edits.some(([name]) => name === field)) edits.push([field, draft.row[field]]);
+		}
+		async resolveSalesPreparation(draft) {
+			const target = this.salesPreparationTarget(draft), key = this.salesPreparationKey(draft, target);
+			const known = draft.salesPreparation;
+			if (known?.key === key) return known.message || known.pending;
+			const preparation = {key}, generation = this.generation;
+			draft.salesPreparation = preparation;
+			preparation.pending = (async () => {
+				try {
+					const {message} = await frappe.call({method: "retail.domains.sales.invoice_item_panel.fill_line", args: {
+						doc: this.frm.doc, item_code: draft.row.item_code, uom: draft.row.uom,
+						barcode: draft.row.barcode, qty: target.qty, child_name: target.childName, bundle_vat: 1,
+					}});
+					if (generation !== this.generation || this.draft !== draft || key !== this.salesPreparationKey(draft))
+						throw new Error(__("Item or document settings changed. Try adding the item again."));
+					if (message?.item_code !== draft.row.item_code) frappe.throw(__("Cannot resolve the selected item."));
+					preparation.message = message;
+					return message;
+				} catch (error) {
+					if (draft.salesPreparation === preparation) delete draft.salesPreparation;
+					throw error;
+				}
+			})();
+			return preparation.pending;
+		}
+
+
+		prepareSalesVat(message, row, childName) {
+			const setup = message.vat_tax;
+			if (!setup || setup.vat_disabled || !Array.isArray(message.vat_items) || !setup.item_tax_rates) return null;
+			const identity = rows => JSON.stringify(rows.map(([name, item, template]) => [name, item, template || ""]));
+			const expected = message.vat_items.map(([name, item, template]) => [name === childName ? row.name : name, item, template]);
+			const actual = (this.frm.doc.items || []).map(item => [item.name, item.item_code, item.item_tax_template]);
+			// FOC creation, another item edit or a native tax-template change
+			// invalidates the bundle; normal authoritative VAT lookup is retained.
+			if (identity(expected) !== identity(actual)) return null;
+			const rates = {...setup.item_tax_rates};
+			if (Object.hasOwn(rates, childName) && childName !== row.name) {
+				rates[row.name] = rates[childName]; delete rates[childName];
 			}
-			await window.retail.purchaseLine.ready(row);
-			await this.ready(row);
-			// Quantity was applied above; a repeated scan must add to an existing row.
-			const prepared = edits.filter(([name]) => name !== "qty");
-			// A matching row can have a different quantity or margin. Apply the
-			// staged unit rate last so native totals and discounts match the entry.
-			if (edits.some(([name]) => ["rate", "custom_rate_including_vat", "amount",
-				"custom_amount_including_vat", "discount_percentage", "discount_amount"].includes(name))) {
-				const rateIndex = prepared.findIndex(([name]) => name === "rate");
-				if (rateIndex >= 0) prepared.splice(rateIndex, 1);
-				prepared.push(["rate", draft.row.rate]);
-			}
-			this.salesPricing = draft;
-			this.draft = null; this.name = row.name;
-			this.dirtyFields = new Set(prepared.map(([name]) => name));
-			await this.ready(row);
-			await this.applyEdits(false, prepared);
-			await window.retail.transaction_items?.flushVatTaxRows?.(this.frm);
-			this.frm.refresh_field("items");
-			this.clear(); this.changed(); this.focusScan();
+			return window.retail.transaction_items?.preparePanelVat?.(this.frm, {...setup, item_tax_rates: rates});
 		}
 
 		bindSalesGridDiscounts() {
@@ -786,15 +946,19 @@
 			await this.ready(row);
 			// Keep the catalogue price. Native per-row margin fields carry the
 			// entered pre-discount price, so saved discounts retain their meaning.
-			Object.assign(row, {
+			const values = {
 				margin_type: "Amount", margin_rate_or_amount: base - flt(row.price_list_rate),
 				rate_with_margin: base, base_rate_with_margin: base * flt(this.frm.doc.conversion_rate || 1),
 				discount_amount: preview.salesDiscountInput?.field === "discount_percentage"
 					? base * flt(preview.salesDiscountInput.value) / 100 : base - rate,
 				discount_percentage: preview.salesDiscountInput?.field === "discount_percentage"
 					? flt(preview.salesDiscountInput.value) : base ? (base - rate) / base * 100 : 0,
-			});
-			await this.frm.cscript.calculate_taxes_and_totals();
+			};
+			const changed = Object.entries(values).some(([field, value]) => row[field] !== value);
+			Object.assign(row, values);
+			// The native rate event already calculated unchanged margin values.
+			// Recalculate only when the explicit entered-price/discount state differs.
+			if (changed) await this.frm.cscript.calculate_taxes_and_totals();
 			await this.ready(row);
 		}
 
@@ -872,6 +1036,9 @@
 			// Capture before callbacks repaint values. One bounded cache per user action;
 			// quantity-dependent native pricing requests are never cached.
 			const edits = preparedEdits || [...this.dirtyFields].map(name => [name, this.controls[name].get_value()]);
+			if (this.frm.doc.is_return) {
+				for (const edit of edits) if (edit[0] === "qty") edit[1] = -Math.abs(flt(edit[1]));
+			}
 			if (this.frm.doc.doctype === "Sales Order") {
 				if (!edits.some(([name]) => name === "delivery_date")) edits.push(["delivery_date", row.delivery_date || this.frm.doc.delivery_date || ""]);
 				for (const edit of edits) if (edit[0] === "delivery_date" && !edit[1]) edit[1] = this.frm.doc.delivery_date || "";
@@ -887,7 +1054,7 @@
 			if (!preparedEdits && this.controls.serial_no && Number(this.serialMaster(row).has_serial_no) && !this.dirtyFields.has("serial_no"))
 				edits.push(["serial_no", this.controls.serial_no.get_value()]);
 			for (const [name, value] of edits) {
-				if (["Float", "Currency", "Percent"].includes(this.controls[name].df.fieldtype) && flt(value) < 0)
+				if (["Float", "Currency", "Percent"].includes(this.controls[name].df.fieldtype) && flt(value) < 0 && !this.returnValueAllowed(name))
 					frappe.throw(__("Quantities and rates cannot be negative."));
 			}
 			const pending = {...row, ...Object.fromEntries(edits)};
@@ -924,13 +1091,9 @@
 			try {
 				const selectorRows = this.rows().map(row => [row.name, `${row.idx}. ${row.item_name || row.item_code} (${row.uom || ""})`]);
 				const selectorSignature = JSON.stringify([__("Edit existing item…"), selectorRows]);
-				// PI updates sync repeatedly during native quantity/tax callbacks.
-				// Reuse options only while every identity, label and order is unchanged.
-				if (this.frm.doc.doctype !== "Purchase Invoice" && window.retail.performance_flags?.panel_selector_cache !== true) {
-					this.selector.empty().append($('<option value=""></option>').text(__("Edit existing item…")));
-					for (const [name, label] of selectorRows) this.selector.append($('<option></option>').val(name).text(label));
-					this.selectorSignature = null;
-				} else if (this.selectorSignature !== selectorSignature) {
+				// Native quantity/tax callbacks sync every panel repeatedly. Reuse
+				// options only while every identity, label and order is unchanged.
+				if (this.selectorSignature !== selectorSignature) {
 					const options = document.createDocumentFragment();
 					options.appendChild(new Option(__("Edit existing item…"), ""));
 					for (const [name, label] of selectorRows) options.appendChild(new Option(label, name));
@@ -1053,6 +1216,7 @@
 	});
 	for (const name of ["update_stock", "custom_allow_selling_price", "is_return", "is_internal_supplier", "is_internal_customer", "is_pos"]) {
 		for (const doctype of panelDoctypes) frappe.ui.form.on(doctype, {[name](frm) {
+			if (name === "is_return") { frm.__pi_item_panel?.clear(); frm.__quick_receipt?.itemPanel?.clear(); }
 			frm.__pi_item_panel?.sync(); frm.__quick_receipt?.itemPanel?.sync();
 		}});
 	}
@@ -1061,7 +1225,8 @@
 		for (const doctype of panelDoctypes) frappe.ui.form.on(doctype + " Item", {[name](frm) {
 			clearTimeout(frm.__pi_panel_sync_timer);
 			frm.__pi_panel_sync_timer = setTimeout(() => {
-				frm.__pi_item_panel?.sync(); frm.__quick_receipt?.itemPanel?.sync();
+				if (name === "is_return") { frm.__pi_item_panel?.clear(); frm.__quick_receipt?.itemPanel?.clear(); }
+			frm.__pi_item_panel?.sync(); frm.__quick_receipt?.itemPanel?.sync();
 			}, 120);
 		}});
 	}

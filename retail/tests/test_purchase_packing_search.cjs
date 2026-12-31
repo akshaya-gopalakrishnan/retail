@@ -7,6 +7,7 @@ const path = require('node:path');
 function fixture(call, options = {}) {
     const handlers = {};
     const timers = [];
+    const delays = [];
     const calls = [];
     const messages = [];
     let keydown;
@@ -21,7 +22,7 @@ function fixture(call, options = {}) {
     control.set_input = value => { text = value; };
     control.get_options = () => { if (options.dynamic) throw new Error('Dynamic Link context is not ready'); return 'Item'; };
     control.doc = options.row;
-    control.df.fieldname = 'item_code';
+    control.df.fieldname = options.panel ? 'panel_item' : 'item_code';
     control.get_reference_doctype = () => options.parent || 'Purchase Receipt';
     control.set_value = async value => { if (control.doc) control.doc.item_code = value; };
     const updates = [];
@@ -29,7 +30,7 @@ function fixture(call, options = {}) {
     const context = {window, document: {getElementById() { return true; }}, locals: {},
         console: {...console, error() {}}, structuredClone, __: value => value,
         $() { return {addClass() {}}; },
-        setTimeout(fn) { timers.push(fn); return timers.length; }, clearTimeout() {},
+        setTimeout(fn, delay) { timers.push(fn); delays.push(delay); return timers.length; }, clearTimeout() {}, clearInterval() {},
         frappe: {utils: {escape_html: String}, msgprint(message) { messages.push(message); },
             meta: {has_field(dt, field) { return Object.hasOwn(options.row || {}, field); }},
             model: {async set_value(dt, name, field, value) { updates.push([field, value]); options.row[field] = value; }},
@@ -44,7 +45,7 @@ function fixture(call, options = {}) {
     awesome.select = () => handlers['awesomplete-select.retailPacking']({preventDefault() {}, originalEvent: {text: {value: awesome.selected.value}}});
     Object.defineProperty(awesome, '_list', {get: () => awesome.list});
     control.get_model_value = () => control.doc?.item_code || '';
-    return {awesome, calls, updates, control, messages, nativeRemovedBeforeFocus, makeControl: options => context.frappe.ui.form.make_control(options),
+    return {awesome, calls, updates, control, messages, delays, nativeRemovedBeforeFocus, makeControl: options => context.frappe.ui.form.make_control(options),
         bind(select) { window.retail.purchase_packing_search.bind(control, select); },
         key(key) { let prevented = false; keydown({key, preventDefault() { prevented = true; }, stopImmediatePropagation() {}}); return prevented; },
         input(value) { text = value; handlers['input.retailPacking'](); timers.shift()(); },
@@ -165,4 +166,64 @@ test('Enter retries an incomplete purchase row but leaves completed rows alone',
     await f.control.__retail_packing_selection;
     assert.equal(line.item_name, 'Primer');
     assert.equal(f.key('Enter'), false);
+});
+
+for(const panel of [false,true])test(`packing debounce stays ${panel?'100 ms for static panels':'200 ms elsewhere'}`,async()=>{
+ const f=fixture(async()=>({message:[row(1)]}),{panel});f.input('Search');await flush();
+ assert.equal(f.delays[0],panel?100:200);assert.equal(f.calls.length,1);
+});
+
+test('packing selection owns the Link before its displayed value changes', async () => {
+    const f = fixture(async () => ({message: [row(1)]}), {panel: true});
+    let selections = 0;
+    f.bind(() => { selections++; });
+    const setInput = f.control.set_input;
+    f.control.set_input = value => {
+        assert.equal(f.control.__retail_packing_busy, true);
+        setInput(value);
+    };
+    f.input('Search'); await flush();
+    f.select(f.awesome.list[0].value);
+    await f.control.__retail_packing_selection;
+    assert.equal(selections, 1);
+    assert.equal(f.control.__retail_packing_busy, false);
+});
+
+test('panel Link change does not enqueue a second add during packing selection', () => {
+    const source = fs.readFileSync(path.join(__dirname, '../public/js/forms/purchase_invoice_item_panel.js'), 'utf8');
+    const start = source.indexOf('onchange: () => {');
+    const end = source.indexOf('\n\t\t\t\t}});', start);
+    const onchange = vm.runInNewContext('(function () {' + source.slice(start + 'onchange: () => {'.length, end) + '\n})');
+    let additions = 0;
+    const panel = {search: {__retail_packing_busy: true, get_value: () => 'SKU1'}, row: () => null,
+        run: fn => fn(), add: () => additions++};
+    onchange.call(panel);
+    assert.equal(additions, 0);
+    panel.search.__retail_packing_busy = false;
+    onchange.call(panel);
+    assert.equal(additions, 1);
+});
+
+test('late native Link change after a failed packing selection does not add the item twice', async () => {
+    const f = fixture(async () => ({message: [row(1)]}), {panel: true});
+    const source = fs.readFileSync(path.join(__dirname, '../public/js/forms/purchase_invoice_item_panel.js'), 'utf8');
+    const start = source.indexOf('onchange: () => {');
+    const end = source.indexOf('\n\t\t\t\t}});', start);
+    const onchange = vm.runInNewContext('(function () {' + source.slice(start + 'onchange: () => {'.length, end) + '\n})');
+    let additions = 0;
+    const panel = {search: f.control, row: () => null, run: fn => fn(), add() { additions++; }};
+    f.control.get_value = () => 'SKU1';
+    // Panel.run consumes the failure after frappe.throw displays the dialog.
+    f.bind(() => { panel.add(); return Promise.resolve(); });
+    f.input('Search'); await flush();
+    f.select(f.awesome.list[0].value);
+    await f.control.__retail_packing_selection;
+    assert.equal(f.control.__retail_packing_busy, false);
+    onchange.call(panel);
+    assert.equal(additions, 1);
+    // Typing a new search must restore the normal Link change behavior.
+    f.input('SKU1');
+    assert.equal(f.control.__retail_packing_selected_item, undefined);
+    onchange.call(panel);
+    assert.equal(additions, 2);
 });

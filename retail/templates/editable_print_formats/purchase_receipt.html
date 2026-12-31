@@ -38,6 +38,8 @@
             <td class="party-section">
                 <div class="section-label">{{ _("Requested For") if doc.doctype == "Material Request" else _(party_label) }}</div>
                 <div class="party-name">{{ party_name }}</div>
+{% set supplier_trn = doc.get("tax_id") or (frappe.db.get_value("Supplier", doc.supplier, "tax_id") if doc.supplier else "") %}
+{% if supplier_trn %}<div class="supplier-trn"><strong>{{ _("TRN") }}:</strong> {{ supplier_trn | e }}</div>{% endif %}
                 <div class="party-address">{{ party_address }}</div>
                 {% if doc.contact_display %}<div class="contact-details">{{ doc.contact_display }}</div>{% endif %}
                 {% if doc.contact_mobile %}<div class="contact-details"><strong>{{ _("Mobile") }}:</strong> {{ doc.contact_mobile }}</div>{% endif %}
@@ -48,7 +50,7 @@
                     <tr><td class="detail-label">{{ _("Date") }} :</td><td class="detail-value">{{ frappe.utils.formatdate(doc_date, "dd MMM yyyy") if doc_date else "" }}</td></tr>
                     {% if doc.schedule_date %}<tr><td class="detail-label">{{ _("Required By") }} :</td><td class="detail-value">{{ frappe.utils.formatdate(doc.schedule_date, "dd MMM yyyy") }}</td></tr>{% endif %}
                     {% if doc.company %}<tr><td class="detail-label">{{ _("Company") }} :</td><td class="detail-value">{{ doc.company }}</td></tr>{% endif %}
-                    {% if doc.set_warehouse or doc.warehouse %}<tr><td class="detail-label">{{ _("Warehouse") }} :</td><td class="detail-value">{{ doc.set_warehouse or doc.warehouse }}</td></tr>{% endif %}
+
                     {% if doc.supplier_quotation %}<tr><td class="detail-label">{{ _("Supplier Quotation") }} :</td><td class="detail-value">{{ doc.supplier_quotation }}</td></tr>{% endif %}
                     {% if doc.po_no %}<tr><td class="detail-label">{{ _("Customer Purchase Order") }}# :</td><td class="detail-value">{{ doc.po_no }}</td></tr>{% endif %}
                     {% if doc.bill_no %}<tr><td class="detail-label">{{ _("Supplier Invoice") }} :</td><td class="detail-value">{{ doc.bill_no }}</td></tr>{% endif %}
@@ -61,8 +63,8 @@
     <table class="item-table">
         <thead>
             <tr>
-                <th class="col-number">{{ _("Sr") }}<br>{{ _("No") }}</th>
-                <th class="col-description">{{ _("Item Description") }}</th>
+                <th class="col-number">{{ _("No.") }}</th>
+                <th class="col-description">{{ _("Item Name") }}</th>
                 <th class="col-received">{{ _("Received") }}</th>
                 <th class="col-accepted">{{ _("Accepted") }}</th>
                 <th class="col-rejected">{{ _("Rejected") }}</th>
@@ -81,8 +83,8 @@
                     <td class="col-number">{{ loop.index }}</td>
                     <td class="col-description">
                         <div class="item-name">{{ _(item.item_name) if item.item_name else item.item_code }}{% set retail_barcode = item_barcode_for_print(item) %}{% if retail_barcode %}<br><small class="retail-item-barcode" style="font-weight: normal; overflow-wrap: anywhere;">{{ _("Barcode") }}: {{ retail_barcode | e }}</small>{% endif %}</div>
-                        {% if item.item_code %}<div class="item-code">{{ item.item_code }}</div>{% endif %}
-                        {% if item.description %}<div class="item-description">{{ _(item.description) }}</div>{% endif %}
+                        {# {% if item.item_code %}<div class="item-code">{{ item.item_code }}</div>{% endif %} #}
+
                         {% if item.serial_no %}<div class="item-reference">{{ _("Serial No") }}#: {{ item.serial_no | replace("\n", ", ") }}</div>{% endif %}
                         {% if item.batch_no %}<div class="item-reference">{{ _("Batch") }}#: {{ item.batch_no }}</div>{% endif %}
                     </td>
@@ -105,7 +107,7 @@
     {% if doc.doctype != "Material Request" %}
         <table class="summary-table">
             <tr>
-                <td class="summary-empty-section"></td>
+                <td class="amount-words-section"><span class="amount-words-label">{{ _("In Words") }}: </span><span class="amount-words-value">{{ frappe.utils.money_in_words((doc.rounded_total if doc.get('rounded_total') is not none and not doc.is_rounded_total_disabled() else doc.grand_total)|abs, doc.currency) }}</span></td>
                 <td class="totals-section">
                     <table class="totals-table">
                         <tr><td class="totals-label">{{ _("Subtotal") }}</td><td class="totals-value">{{ frappe.utils.fmt_money(doc.net_total or doc.total, precision=2) }}</td></tr>
@@ -117,13 +119,7 @@
             </tr>
         </table>
 
-        <table class="amount-words-table">
-            <tr>
-                <td class="amount-words-empty"></td>
-                <td class="amount-words-label">{{ _("In Words") }}:</td>
-                <td class="amount-words-value">{{ frappe.utils.money_in_words((doc.rounded_total if doc.get('rounded_total') is not none and not doc.is_rounded_total_disabled() else doc.grand_total)|abs, doc.currency) }}</td>
-            </tr>
-        </table>
+
     {% endif %}
 
 {% if doc.terms %}
@@ -157,3 +153,5 @@
 </div>
 
 
+
+<!-- retail-purchase-invoice-appearance-v1 -->

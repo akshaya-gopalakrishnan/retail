@@ -15,13 +15,43 @@
  const grand_total = (row) => !!row.is_total_row || (!row.voucher_no && row.party === "Total");
  const subtotal = (row) => !grand_total(row) && !!row.bold && !row.voucher_no && !!row.party;
  const printable_rows = data.filter((row) => row.voucher_no || row.party || row.is_total_row);
+ /* Group presentation only; keep every native detail and total value. */
+ const grouped = new Map();
+ const final_totals = printable_rows.filter(grand_total);
+ for (const row of printable_rows.filter(row => !grand_total(row))) {
+   const key = JSON.stringify([row.party || "", row.currency || ""]);
+   if (!grouped.has(key)) grouped.set(key, []);
+   grouped.get(key).push(row);
+ }
+ printable_rows.length = 0;
+ for (const group of grouped.values()) {
+   printable_rows.push(...group);
+   if (!group.some(subtotal) && group.some(row => row.voucher_no)) {
+     const sub = {party: group[0].party, supplier_name: party_name(group[0]), currency: group[0].currency, bold: 1};
+     for (const col of source_columns.filter(col => col.fieldtype === "Currency")) {
+       sub[col.fieldname] = group.reduce((sum, row) => sum + Number(row[col.fieldname] || 0), 0);
+     }
+     printable_rows.push(sub);
+   }
+ }
+ printable_rows.push(...final_totals);
  const detail_rows = printable_rows.filter((row) => !grand_total(row) && !subtotal(row));
  const picked = !!settings.pick_columns;
- const primary_fields = portrait ? ["posting_date", party_field, "voucher_no", "outstanding"] : ["posting_date", party_field, "voucher_no", "due_date", "invoiced", "paid", "credit_note", "outstanding"];
+ const single_supplier = grouped.size === 1;
+ const party_ids = [...new Set(detail_rows.map(row => row.party).filter(Boolean))];
+ const party_details = (row) => report.retail_print_parties?.[row.party] || (report.retail_print_party?.name === row.party ? report.retail_print_party : null);
+ const party_trn = (row) => {
+   const details = party_details(row);
+   return details ? details.tax_id || __("Not recorded") : row.tax_id || __("Not available");
+ };
+ const header_row = party_ids.length === 1 ? detail_rows.find(row => row.party === party_ids[0]) : null;
+ const header_party = header_row ? party_details(header_row) : null;
+
+ const primary_fields = ["posting_date", "voucher_no", "due_date", "invoiced", "paid", "credit_note", "outstanding"];
  if (applied_filters.in_party_currency) primary_fields.push("currency");
- const labels = {posting_date: __("Date"), [party_field]: __("Supplier / Party"), voucher_no: __("Reference"), invoiced: __("Invoiced"), paid: __("Paid"), credit_note: __("Debit Note"), outstanding: __("Outstanding")};
+ const labels = {posting_date: __("Date"), [party_field]: __("Supplier / Party"), voucher_no: __("Invoice / Ref. No."), invoiced: __("Invoice Amount"), paid: __("Paid"), credit_note: __("Debit Note"), outstanding: __("Outstanding")};
  const selected_columns = picked ? columns.filter((col) => col.fieldname && settings.columns.includes(col.fieldname)) : primary_fields.filter((field) => lookup[field]).map((field) => ({...lookup[field], label: labels[field] || lookup[field].label}));
- const weight = (col) => col.fieldname === party_field ? (portrait ? 58 : 57) : col.fieldname === "voucher_no" ? 34 : col.fieldtype === "Date" ? 28 : col.fieldname === "currency" ? 18 : numeric(col) ? 28 : 45;
+ const weight = (col) => col.fieldname === party_field ? 48 : col.fieldname === "voucher_no" ? 38 : col.fieldtype === "Date" ? 30 : col.fieldname === "currency" ? 18 : numeric(col) ? 32 : 45;
  const bands = [];
  if (!picked) bands.push(selected_columns);
  else {
@@ -37,9 +67,6 @@
    }
    if (group.length || anchors.length) bands.push(selected_columns.filter((item) => anchors.includes(item) || group.includes(item)));
  }
- const ageing_columns = source_columns.filter((col) => /^range\d+$/.test(col.fieldname));
- const detail_fields = ["due_date", "age", "bill_no", "bill_date", "invoiced", "paid", "credit_note", "payment_term", "invoice_grand_total", "future_ref", "future_amount", "remaining_balance", "sales_person", "delivery_notes", "po_no", "remarks"];
- const detail_columns = detail_fields.filter((field) => lookup[field] && !primary_fields.includes(field)).map((field) => lookup[field]);
  const cell_value = (row, col) => {
    const raw = row[col.fieldname];
    if (["supplier_name", "party"].includes(col.fieldname)) return escape(party_name(row));
@@ -51,7 +78,7 @@
    const values = Array.isArray(raw) ? raw : [raw];
    return values.map((value) => field === "party" ? (party_names[value] || value) : ["from_date", "report_date"].includes(field) ? date(value) : typeof value === "number" && [0, 1].includes(value) ? (value ? __("Yes") : __("No")) : value).join(", ");
  };
- const active_filters = Object.entries(applied_filters).filter(([field, value]) => field !== "company" && value != null && value !== "" && value !== 0 && (!Array.isArray(value) || value.length));
+ const active_filters = Object.entries(applied_filters).filter(([field, value]) => !["company", "party", "report_date"].includes(field) && value != null && value !== "" && value !== 0 && (!Array.isArray(value) || value.length));
 %}
 <style>
  @page { size: A4 {%= portrait ? "portrait" : "landscape" %}; margin: 9mm 10mm 12mm; }
@@ -63,50 +90,55 @@
   <td class="retail-payable-heading"><h1>{%= __("Accounts Payable") %}</h1></td>
   <td class="retail-payable-rule"><div></div></td>
  </tr></table>
+ <div class="retail-payable-context"><strong>{%= __("As of") %}:</strong> {%= escape(date(applied_filters.report_date)) %}<span><strong>{%= __("Currency") %}:</strong> {%= escape(applied_filters.in_party_currency ? __("As shown") : company.default_currency) %}</span></div>
  {% if (settings.include_filters) { %}
  <div class="retail-payable-meta" data-report-filters>
   <div><strong>{%= __("Company") %}:</strong> {%= escape(company.company_name || applied_filters.company) %}</div>
   {% for (const [field, raw] of active_filters) { %}<span><strong>{%= escape(report.get_filter(field)?.df.label || field) %}:</strong> {%= escape(filter_value(field, raw)) %}</span>{% } %}
  </div>
  {% } %}
- <div class="retail-payable-notes">{%= __("Currency") %}: {%= escape(applied_filters.in_party_currency ? __("As shown for each account") : company.default_currency) %}</div>
+ {% if (header_row) { %}
+ <div class="retail-payable-party-header">
+  <div><span class="party-label">{%= __("Party") %}:</span> <strong>{%= escape(header_party?.supplier_name || party_name(header_row)) %}</strong></div>
+  <div><span class="party-label">{%= __("TRN") %}:</span> {%= escape(party_trn(header_row)) %}</div>
+  {% if (header_party?.address) { %}<div class="party-address">{%= escape(header_party.address) %}</div>{% } %}
+ </div>
+ {% } %}
+
 
  {% for (const band of bands) { %}
  {% const label_index = Math.max(0, band.findIndex((col) => !numeric(col) && col.fieldtype !== "Date" && col.fieldname !== "currency")); %}
  {% const band_weight = band.reduce((sum, col) => sum + weight(col), 0); %}
  <table class="retail-payable-table" data-print-fields="{%= escape(band.map((col) => col.fieldname).join(',')) %}">
-  <colgroup>{% for (const col of band) { %}<col style="width: {%= weight(col) * 100 / band_weight %}%">{% } %}</colgroup>
-  <thead><tr>{% for (const col of band) { %}<th class="{%= numeric(col) ? 'number' : 'text' %}">{%= escape(col.label || col.name) %}</th>{% } %}</tr></thead>
+  <colgroup><col style="width: 4%">{% for (const col of band) { %}<col style="width: {%= weight(col) * 96 / band_weight %}%">{% } %}</colgroup>
+  <thead><tr><th class="serial">No.</th>{% for (const col of band) { %}<th class="{%= numeric(col) ? 'number' : col.fieldtype === 'Date' ? 'date' : 'text' %}">{%= escape(col.label || col.name) %}</th>{% } %}</tr></thead>
+  {% let serial = 0, previous_party = null; %}
   {% for (const row of printable_rows) { %}
-  {% const total = grand_total(row), sub = subtotal(row); %}
+  {% const total = grand_total(row), sub = subtotal(row); if (!picked && single_supplier && sub && final_totals.length) continue; %}
+  {% if (!picked && row.voucher_no && row.party !== previous_party && !header_row) { previous_party = row.party; %}
+  <tbody class="retail-payable-group"><tr><td colspan="{%= band.length + 1 %}"><strong>{%= __("Party") %}: {%= escape(party_details(row)?.supplier_name || party_name(row)) %}</strong><span class="group-trn">{%= __("TRN") %}: {%= escape(party_trn(row)) %}</span></td></tr></tbody>
+  {% } %}
   <tbody class="{%= total ? 'retail-payable-total' : sub ? 'retail-payable-subtotal' : 'retail-payable-entry' %}" data-voucher="{%= escape(row.voucher_no || '') %}">
    <tr>
+    <td class="serial">{%= total || sub ? "" : ++serial %}</td>
     {% for (let index = 0; index < band.length; index++) { const col = band[index]; %}
-    <td class="{%= numeric(col) ? 'number' : 'text' %}">
-     {% if ((total || sub) && index === label_index && !numeric(col)) { %}{%= total ? __("Total") : escape(party_name(row)) + " — " + __("Subtotal") %}
+    <td class="{%= numeric(col) ? 'number' : col.fieldtype === 'Date' ? 'date' : 'text' %}">
+     {% if ((total || sub) && index === label_index && !numeric(col)) { %}{%= total ? __("Total") : __("Subtotal") %}
      {% } else if ((total || sub) && !numeric(col) && col.fieldname !== "currency") { %}
      {% } else { %}
-      {% if ((total || sub) && index === 0 && numeric(col)) { %}<span class="total-caption">{%= total ? __("Total") : escape(party_name(row)) + " — " + __("Subtotal") %}</span>{% } %}
+      {% if ((total || sub) && index === 0 && numeric(col)) { %}<span class="total-caption">{%= total ? __("Total") : __("Subtotal") %}</span>{% } %}
       {%= cell_value(row, col) %}
-      {% if (!picked && col.fieldname === "voucher_no" && row.voucher_type) { %}<div class="reference-type">{%= escape(__(row.voucher_type)) %}</div>{% } %}
+
      {% } %}
     </td>
     {% } %}
    </tr>
-   {% if (!picked) { %}
-   {% const row_details = detail_columns.filter((col) => (col.fieldtype === "Currency" || col.fieldtype === "Int") ? (!total && !sub || col.fieldtype === "Currency") : !total && !sub && row[col.fieldname]); %}
-   {% if (row_details.length) { %}<tr class="retail-payable-detail"><td colspan="{%= band.length %}">{% for (const col of row_details) { %}<span><strong>{%= escape(col.label) %}:</strong> {%= cell_value(row, col) %}</span>{% } %}</td></tr>{% } %}
-   {% if (ageing_columns.length) { %}
-   <tr class="retail-payable-ageing"><td colspan="{%= band.length %}">
-    <table class="ageing-grid"><tr>{% for (const col of ageing_columns) { %}<td><span>{%= escape(col.label) %}:</span> <strong>{%= cell_value(row, col) %}</strong></td>{% } %}</tr></table>
-   </td></tr>
-   {% } %}
-   {% } %}
+
   </tbody>
   {% } %}
-  {% if (!detail_rows.length) { %}<tbody><tr><td colspan="{%= band.length %}">{%= __("No outstanding entries found for the selected filters.") %}</td></tr></tbody>{% } %}
+  {% if (!detail_rows.length) { %}<tbody><tr><td colspan="{%= band.length + 1 %}">{%= __("No outstanding entries found for the selected filters.") %}</td></tr></tbody>{% } %}
  </table>
  {% } %}
- <div class="retail-payable-notes">{%= __("Negative outstanding amounts represent credits or advances. Ageing follows the selected report settings.") %}</div>
+ <div class="retail-payable-notes">{%= __("Negative outstanding amounts represent credits or advances.") %}</div>
  <div class="retail-payable-footer"><div>{%= __("Printed by") %}: {%= escape(frappe.session.user_fullname || frappe.session.user) %} · {%= escape(frappe.datetime.now_datetime()) %}</div><div>{%= __("Entries") %}: {%= detail_rows.length %}</div></div>
 </section>

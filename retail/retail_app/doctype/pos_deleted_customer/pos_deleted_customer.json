@@ -1,0 +1,39 @@
+{
+ "doctype": "DocType",
+ "name": "POS Deleted Customer",
+ "module": "Retail-app",
+ "engine": "InnoDB",
+ "autoname": "prompt",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "deleted_on",
+  "snapshot"
+ ],
+ "fields": [
+  {
+   "fieldname": "deleted_on",
+   "label": "Deleted On",
+   "fieldtype": "Datetime",
+   "reqd": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "snapshot",
+   "label": "Customer Snapshot",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "reqd": 1,
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "sort_field": "deleted_on",
+ "sort_order": "DESC"
+}

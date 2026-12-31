@@ -131,3 +131,9 @@ retail.patches.bom_item_identity
 retail.patches.sync_log_navigation
 retail.patches.item_lookup_indexes
 retail.patches.purchase_import_permissions
+
+retail.patches.pos_deleted_items
+
+retail.patches.pos_deleted_customers
+
+retail.purchase_return_columns

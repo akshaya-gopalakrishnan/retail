@@ -3,12 +3,12 @@
 
 <div class="delivery-note-container">
 
-    
-
-    
 
 
-    
+
+
+
+
 
     {% set fixed_letterhead = letter_head if not no_letterhead else '' %}
 
@@ -19,7 +19,7 @@
     {% endif %}
 
 
-    
+
 
     <table class="retail-title-table"><tr>
             <td class="retail-title-rule"><div></div></td>
@@ -29,7 +29,7 @@
         <div class="retail-document-number">{{ _("Delivery Note") }}# {{ doc.name }}</div>
 
 
-    
+
 
     <table class="information-table">
         <tr>
@@ -91,7 +91,7 @@
                         </td>
                     </tr>
 
-                    
+
 
 
                     <tr>
@@ -144,10 +144,10 @@
                     {% endif %}
 
 
-                    
 
 
-                    
+
+
 
                 </table>
             </td>
@@ -155,7 +155,7 @@
     </table>
 
 
-    
+
 
     <table class="item-table">
         <thead>
@@ -208,10 +208,10 @@
                         {% endif %}
 
 
-                        
 
 
-                        
+
+
 
                     </td>
 
@@ -246,14 +246,14 @@
     </table>
 
 
-    
+
 
     <div class="item-count">
         {{ _("Total Quantity") }} {{ doc.items | length }}
     </div>
 
 
-    
+
 
     {% if doc.remarks %}
         <div class="remarks-section">
@@ -268,10 +268,10 @@
     {% endif %}
 
 
-    
 
 
-    
+
+
 
 
 
@@ -328,13 +328,13 @@
 
                 <td class="company-stamp-cell">
 
-                    
 
 
-                    
 
 
-                    
+
+
+
                     <div class="stamp-label">
                         {{ _("Company Stamp") }}
                     </div>

@@ -13,11 +13,15 @@
 				}
 			},
 			onload_post_render(frm) {
+				alignAccountingAndCurrencySections(frm);
+				alignStockAndBarcodeFields(frm);
 				keepCompanyVisible(frm);
 				applyVanSalesInvoiceState(frm);
 				populateSalesPersonField(frm);
 			},
 			refresh(frm) {
+				alignAccountingAndCurrencySections(frm);
+				alignStockAndBarcodeFields(frm);
 				clearFetchedStockDefault(frm);
 				installItemRefreshBatching(frm);
 				const grid = frm.fields_dict.items?.grid;
@@ -47,6 +51,9 @@
 			},
 			custom_is_van_sale(frm) {
 				applyVanSalesInvoiceState(frm);
+			},
+			update_stock(frm) {
+				alignStockAndBarcodeFields(frm);
 			},
 			custom_van_session(frm) {
 				fetchVanSessionDetails(frm);
@@ -298,3 +305,74 @@
 		frappe.model.set_value(cdt, cdn, values);
 	}
 	})();
+
+// Keep the native sections and their independent collapse controls intact.
+function alignAccountingAndCurrencySections(frm) {
+	// This section must remain available beside Accounting Dimensions even
+	// before a customer is selected on a new invoice.
+	const currencySection = frm.fields_dict.currency_and_price_list;
+	if (currencySection?.df.depends_on === "customer") {
+		frm.set_df_property("currency_and_price_list", "depends_on", "");
+		currencySection.df.hidden_due_to_dependency = false;
+		currencySection.refresh();
+	}
+	const dimensions = frm.fields_dict.accounting_dimensions_section?.wrapper;
+	const currency = frm.fields_dict.currency_and_price_list?.wrapper;
+	if (!dimensions?.length || !currency?.length) return;
+	if (dimensions.parent().hasClass("retail-accounting-currency-row")) return;
+	if (dimensions.parent()[0] !== currency.parent()[0] ||
+		dimensions.next()[0] !== currency[0]) return;
+	if (!document.getElementById("retail-accounting-currency-style")) {
+		$("<style>", {id: "retail-accounting-currency-style", text: `
+			.retail-accounting-currency-row {
+				display: grid;
+				grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+				border-bottom: 1px solid var(--border-color);
+			}
+			.retail-accounting-currency-row > .form-section {
+				min-width: 0;
+				align-content: start;
+				border-bottom: none;
+			}
+			@media (max-width: 767px) {
+				.retail-accounting-currency-row { grid-template-columns: minmax(0, 1fr); }
+			}
+		`}).appendTo(document.head);
+	}
+	const row = $('<div class="retail-accounting-currency-row"></div>');
+	row.insertBefore(dimensions);
+	row.append(dimensions, currency);
+}
+
+function alignStockAndBarcodeFields(frm) {
+	const stock = frm.fields_dict.update_stock?.$wrapper;
+	const warehouse = frm.fields_dict.set_warehouse?.$wrapper;
+	const barcode = frm.fields_dict.scan_barcode?.$wrapper;
+	if (!stock?.length || !warehouse?.length || !barcode?.length) return;
+	const leftForm = warehouse.closest(".section-body").children(".form-column").first().children("form").first();
+	if (!leftForm.length || leftForm[0] === warehouse.parent()[0]) return;
+	const heading = warehouse.closest(".form-section").children(".section-head").first();
+	if (!heading.length) return;
+	if (!document.getElementById("retail-items-stock-heading-style")) {
+		$("<style>", {id: "retail-items-stock-heading-style", text: `
+			.retail-items-stock-heading {
+				display: grid;
+				grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+				align-items: center;
+			}
+			.retail-items-stock-heading > .collapse-indicator { display: none; }
+			.retail-items-stock-heading > .frappe-control {
+				grid-column: 2;
+				grid-row: 1;
+				margin: 0;
+				font-size: var(--text-base);
+				font-weight: normal;
+			}
+			.retail-items-stock-heading > .frappe-control .form-group { margin-bottom: 0; }
+		`}).appendTo(document.head);
+	}
+	heading.addClass("retail-items-stock-heading");
+	stock.appendTo(heading);
+	barcode.prependTo(leftForm);
+	leftForm.children(".retail-stock-checkbox-spacer").remove();
+}

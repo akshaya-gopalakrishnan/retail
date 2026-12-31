@@ -1,7 +1,7 @@
-"""User-specific Retail capabilities, enforced only at external entry points.
+"""Retail menu visibility preferences.
 
-Never use a global deny hook for linked records or server-created GL/SLE rows.
-Native DocPerms still decide the operation; these rules can only deny access.
+Native DocPerms and application-specific permissions control document access.
+Menu selections must not block server requests or document operations.
 """
 import json
 from urllib.parse import unquote
@@ -34,6 +34,11 @@ def selection(user=None, *, navigation=False):
         return set()  # Invalid persisted configuration must fail closed.
 
 
+def access_selection(user=None):
+    """Menu visibility does not impose additional document access restrictions."""
+    return None
+
+
 def enabled(identifier, user=None):
     selected = selection(user)
     return selected is None or identifier in selected
@@ -51,7 +56,7 @@ def access_admin_target(kind, target, user=None):
 def target_allowed(kind, target, user=None):
     if access_admin_target(kind, target, user):
         return True
-    selected = selection(user)
+    selected = access_selection(user)
     candidates = target_entries(kind, target)
     if kind == "dashboard" and target and not candidates and selected is not None:
         # Include site-created accounting dashboards, not only shipped fixtures.
@@ -90,7 +95,7 @@ def document_entries(doc):
 def require_document(doc):
     if access_admin_target("doctype", doc.doctype):
         return
-    selected = selection()
+    selected = access_selection()
     if selected is not None and target_entries("doctype", doc.doctype) and not any(entry["id"] in selected for entry in document_entries(doc)):
         deny()
 
@@ -146,7 +151,7 @@ def get_editor():
 def boot(bootinfo):
     bootinfo.retail_sidebar_routes = routes()
     bootinfo.retail_sidebar_labels = labels()
-    selected = selection()
+    selected = access_selection()
     bootinfo.retail_sidebar_registry = registry()  # Navigation needs the complete route index.
     bootinfo.retail_sidebar_editor_registry = None  # User editor loads get_editor on demand.
     navigation_selected = selection(navigation=True)
@@ -154,7 +159,7 @@ def boot(bootinfo):
     if not bootinfo.retail_awesome_bar_allowed and bootinfo.get("desk_settings") is not None:
         bootinfo.desk_settings["search_bar"] = 0
     bootinfo.retail_sidebar_selection = None if navigation_selected is None else sorted(navigation_selected)
-    bootinfo.retail_sidebar_unrestricted_targets = frappe.session.user == "Administrator"
+    bootinfo.retail_sidebar_unrestricted_targets = True
     bootinfo.retail_sidebar_targets = {
         kind: sorted({target for entry in entries() for target_kind, target in entry["targets"]
                       if target_kind == kind and (selected is None or entry["id"] in selected)})
@@ -287,7 +292,7 @@ def has_permission(doc, ptype=None, user=None, **kwargs):
         return None
     if access_admin_target("doctype", doc.doctype, user):
         return None
-    selected = selection(user)
+    selected = access_selection(user)
     if selected is not None and target_entries("doctype", doc.doctype) and not any(entry["id"] in selected for entry in document_entries(doc)):
         return False
     return None
@@ -295,13 +300,13 @@ def has_permission(doc, ptype=None, user=None, **kwargs):
 
 def query_conditions(user=None, doctype=None):
     if (doctype != frappe.flags.get("retail_sidebar_list_doctype") and
-            doctype not in (frappe.flags.get("retail_sidebar_service_doctypes") or set())) or selection(user) is None:
+            doctype not in (frappe.flags.get("retail_sidebar_service_doctypes") or set())) or access_selection(user) is None:
         return ""
     if not target_allowed("doctype", doctype, user):
         return "1=0"
     if doctype not in SHARED:
         return ""
-    selected = selection(user)
+    selected = access_selection(user)
     clauses = []
     for entry in target_entries("doctype", doctype):
         if entry["id"] not in selected:
@@ -362,7 +367,7 @@ UTILITY_METHODS = frozenset({
 
 
 def guard_request():
-    if selection() is None:
+    if access_selection() is None:
         return
     form = frappe.form_dict
     path = unquote(frappe.request.path).replace("/api/v1/", "/api/", 1)
@@ -392,7 +397,7 @@ def guard_request():
                 return
             if dt and name and target_allowed("doctype", dt) and frappe.has_permission(dt, "read", doc=name):
                 doc = frappe.get_doc(dt, name)
-                if any(entry["id"] in selection() for entry in document_entries(doc)):
+                if any(entry["id"] in access_selection() for entry in document_entries(doc)):
                     _target(doc)
                     return
         if links:
@@ -581,7 +586,7 @@ def global_search(text, start=0, limit=20, doctype=""):
     from frappe.utils.global_search import search as native_search
     if doctype and not target_allowed("doctype", doctype):
         return []
-    selected = selection()
+    selected = access_selection()
     result = []
     for row in native_search(text, start=start, limit=limit, doctype=doctype):
         dt = row.get("doctype")

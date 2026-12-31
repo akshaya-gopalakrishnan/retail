@@ -110,26 +110,13 @@
 		custom_average_purchase_rate(frm) { refreshMargin(frm); },
 		custom_b2b(frm) { refreshMargin(frm); },
 		is_scale_item(frm) { return setScaleItemDefaults(frm); },
-		async custom_scale_item(frm) {
-			setScaleBarcodeInputLimit(frm);
-			const settings = await loadBarcodeSettings(frm);
-			if (!settings.auto_generate_barcode) {
-				if (frm.doc.custom_barcode && [frm.doc.__retail_scale_barcode_preview, frm.doc.__retail_normal_barcode_preview].includes(frm.doc.custom_barcode)) {
-					await frm.set_value("custom_barcode", "");
-				}
-				frm.doc.__retail_scale_barcode_preview = null;
-				frm.doc.__retail_normal_barcode_preview = null;
-				return setScaleItemDefaults(frm);
-			}
-			if (cint(frm.doc.custom_scale_item)) await previewScaleItemBarcode(frm);
-			else {
-				frm.doc.__retail_scale_barcode_preview = null;
-				await frm.set_value("custom_barcode", await previewNormalItemBarcode(frm));
-			}
-			return setScaleItemDefaults(frm);
+		custom_scale_item(frm) {
+			frm._retail_scale_barcode_change = updateScaleItemBarcode(frm);
+			return frm._retail_scale_barcode_change;
 		},
 		custom_scale_barcode_type(frm) { return syncInternalScaleType(frm); },
 		async validate(frm) {
+			await frm._retail_scale_barcode_change;
 			await ensureItemBarcode(frm);
 			removeEmptyBarcodeRows(frm);
 		},
@@ -286,6 +273,25 @@
 				indicator: "green",
 			});
 		}
+	}
+
+	async function updateScaleItemBarcode(frm) {
+		setScaleBarcodeInputLimit(frm);
+		const settings = await loadBarcodeSettings(frm);
+		if (!settings.auto_generate_barcode) {
+			if (frm.doc.custom_barcode && [frm.doc.__retail_scale_barcode_preview, frm.doc.__retail_normal_barcode_preview].includes(frm.doc.custom_barcode)) {
+				await frm.set_value("custom_barcode", "");
+			}
+			frm.doc.__retail_scale_barcode_preview = null;
+			frm.doc.__retail_normal_barcode_preview = null;
+			return setScaleItemDefaults(frm);
+		}
+		if (cint(frm.doc.custom_scale_item)) await previewScaleItemBarcode(frm);
+		else {
+			frm.doc.__retail_scale_barcode_preview = null;
+			await frm.set_value("custom_barcode", await previewNormalItemBarcode(frm));
+		}
+		return setScaleItemDefaults(frm);
 	}
 
 	async function setScaleItemDefaults(frm) {

@@ -65,7 +65,9 @@ def post_invoice(doc, method=None):
         from retail.pos_completed_sale import payload_for
         completed_payload = payload_for(doc)
         if completed_payload:
-            invoice.disable_rounded_total = int(completed_payload.get("rounded_total") is None)
+            from retail.pos_rounding import has_item_rounding
+            invoice.disable_rounded_total = int(
+                completed_payload.get("rounded_total") is None and not has_item_rounding(completed_payload))
         # POS totals may allocate a fraction of a cent to the final line. Core
         # compares unrounded return rates, although accounting rounds amounts.
         # Normalize only when the returned monetary amount is exactly unchanged.

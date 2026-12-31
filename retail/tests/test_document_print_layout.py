@@ -37,8 +37,19 @@ class TestDocumentPrintLayout(unittest.TestCase):
         for slug in ['sales_invoice', 'delivery_note']:
             source = (root / (slug + '.html')).read_text()
             self.assertEqual(source.count('{% for item in doc.items %}'), 1)
-            self.assertEqual(source.count('loop.index % 22 == 0 and not loop.last'), 1)
+            self.assertEqual(source.count('loop.index % 22 == 0 and not loop.last'), 0 if slug == 'sales_invoice' else 1)
         self.assertNotIn('width:', DELIVERY_CSS)
+
+    def test_natural_pagination_removes_only_fixed_break_and_reserves_footer(self):
+        from retail.document_print_layout import natural_pagination
+        source = '<table class="item-table"><thead><tr><th>Name</th></tr></thead><tbody>{% for item in doc.items %}<tr><td>{{ item.item_name }}</td></tr>{% endfor %}</tbody></table><div>Terms</div>'
+        fixed, css = paginate_items(source, '')
+        html, css = natural_pagination(fixed, css)
+        self.assertNotIn('loop.index % 22', html)
+        self.assertEqual(html.count('<th>Name</th>'), 1)
+        self.assertIn('<div>Terms</div>', html)
+        self.assertIn('margin-bottom: 17mm', css)
+        self.assertEqual(natural_pagination(html, css), (html, css))
 
     def test_encrypted_multipage_pdf_keeps_password(self):
         writer = PdfWriter()

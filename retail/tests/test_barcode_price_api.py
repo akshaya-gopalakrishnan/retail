@@ -90,10 +90,13 @@ class TestBarcodePriceAPI(unittest.TestCase):
         supplier.apply_fieldlevel_read_permissions.assert_not_called()
 
     def test_four_rates_use_separate_vat(self):
+        self.item.item_group = 'Products'
+        self.item.brand = 'Example Brand'
         with patch.object(frappe, 'session', frappe._dict(user='app@example.com')), \
                 patch('retail.mobile_app_settings.require_workspace'), \
                 patch.object(frappe, 'has_permission'), \
                 patch.object(api, '_resolve', return_value=(self.item, 'Nos', 1, None)), \
+                patch.object(api, '_current_qty', return_value=25), \
                 patch.object(api, '_rate', side_effect=[(10, 'Standard Selling'), (8, 'Standard Buying')]), \
                 patch.object(frappe.defaults, 'get_user_default', return_value='Company'), \
                 patch.object(frappe, 'get_doc', return_value=Mock()), \
@@ -103,4 +106,58 @@ class TestBarcodePriceAPI(unittest.TestCase):
         self.assertEqual(result['selling']['inclusive_rate'], 10.5)
         self.assertEqual(result['purchase']['inclusive_rate'], 8)
         self.assertIsNone(result['default_supplier'])
+        self.assertEqual(result['item_group'], 'Products')
+        self.assertEqual(result['brand'], 'Example Brand')
+        self.assertEqual(result['current_qty'], 25)
+        self.assertEqual(result['disabled'], 0)
+
+    def test_quantity_converts_company_stock_to_barcode_uom(self):
+        with patch.object(frappe, 'get_list', return_value=['Warehouse A']) as warehouses, \
+                patch.object(frappe, 'get_all', return_value=[24, -4]) as bins:
+            self.assertEqual(api._current_qty('ITEM', 'Company', 10), 2)
+        self.assertEqual(warehouses.call_args.kwargs['filters']['company'], 'Company')
+        self.assertEqual(bins.call_args.kwargs['filters']['warehouse'], ['in', ['Warehouse A']])
+
+    def test_deleted_item_response_is_disabled_with_no_stock_or_prices(self):
+        self.item._barcode_deleted = True
+        with patch.object(frappe, 'session', frappe._dict(user='app@example.com')), \
+                patch('retail.mobile_app_settings.require_workspace'), \
+                patch.object(frappe, 'has_permission'), \
+                patch.object(api, '_resolve', return_value=(self.item, 'Nos', 1, None)), \
+                patch.object(frappe.defaults, 'get_user_default', return_value='Company'), \
+                patch.object(frappe, 'get_doc', return_value=Mock()), \
+                patch.object(frappe, 'db', Mock(get_value=Mock(return_value='AED'))), \
+                patch.object(api, '_rate') as rate:
+            result = api.get_prices('123')
+        self.assertEqual(result['disabled'], 1)
+        self.assertEqual(result['current_qty'], 0)
+        self.assertIsNone(result['selling']['exclusive_rate'])
+        self.assertIsNone(result['purchase']['inclusive_rate'])
+        rate.assert_not_called()
+
+    def test_disabled_item_lookup_allowed_but_update_resolution_rejected(self):
+        self.item.update(disabled=1, has_variants=0, check_permission=Mock())
+        for allow_inactive in (True, False):
+            with self.subTest(allow_inactive=allow_inactive), \
+                    patch.object(frappe, 'get_all', side_effect=[
+                        [frappe._dict(name='ITEM', stock_uom='Nos')], [], []]), \
+                    patch.object(frappe, 'get_doc', return_value=self.item), \
+                    patch.object(frappe, 'throw', side_effect=ValueError):
+                if allow_inactive:
+                    self.assertEqual(api._resolve('123', allow_inactive=True)[0].disabled, 1)
+                else:
+                    with self.assertRaises(ValueError):
+                        api._resolve('123')
+
+    def test_deleted_barcode_uses_snapshot_and_checks_item_access(self):
+        snapshot = dict(doctype='Item', name='ITEM', stock_uom='Nos', custom_barcode='123')
+        doc = frappe._dict(snapshot, check_permission=Mock())
+        with patch.object(frappe, 'get_all', return_value=[
+                frappe._dict(deleted_name='ITEM', data=frappe.as_json(snapshot))]), \
+                patch.object(frappe, 'db', Mock(exists=Mock(return_value=False))), \
+                patch.object(frappe, 'get_doc', return_value=doc):
+            item, uom, factor, _ = api._deleted_barcode('123')
+        doc.check_permission.assert_called_once_with('read')
+        self.assertEqual((item.name, uom, factor), ('ITEM', 'Nos', 1))
+        self.assertEqual(item.disabled, 1)
 

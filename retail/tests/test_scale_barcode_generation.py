@@ -83,6 +83,21 @@ class TestScaleBarcodeGeneration(unittest.TestCase):
 			self.assertEqual(doc.custom_barcode, "1234567890128")
 			allocate.assert_not_called()
 
+	def test_preview_from_previous_mode_is_reallocated_after_fast_toggle(self):
+		for is_scale, preview, marker, allocated in (
+			(1, "2000000000015", "__retail_normal_barcode_preview", "9900009"),
+			(0, "9900009", "__retail_scale_barcode_preview", "2000000000015"),
+		):
+			with self.subTest(is_scale=is_scale):
+				doc = frappe._dict(name="NEW", custom_scale_item=is_scale, custom_barcode=preview)
+				doc[marker] = preview
+				doc.get_doc_before_save = lambda: None
+				with patch.object(scale, "validate_unique_item_barcodes"), patch.object(
+					scale, "get_unique_item_barcode", return_value=allocated) as allocate:
+					scale.ensure_item_barcode(doc)
+					self.assertEqual(doc.custom_barcode, allocated)
+					allocate.assert_called_once_with("NEW", scale_item=bool(is_scale))
+
 	def test_manual_scale_barcode_requires_exactly_seven_ascii_digits(self):
 		for barcode in ("123456", "12345678", "1234567890123", "123a567", "１２３４５６７"):
 			with self.subTest(barcode=barcode):
@@ -112,8 +127,8 @@ class TestScaleBarcodeGeneration(unittest.TestCase):
 						self.assertRaises(frappe.ValidationError):
 						scale.validate_unique_item_barcodes(doc, "1234567")
 
-	def test_same_item_aliases_are_allowed_and_reads_are_locked(self):
-		doc = frappe._dict(name="CURRENT", custom_retail_packing_detail=[frappe._dict(barcode="1234567")])
+	def test_distinct_barcodes_are_allowed_and_reads_are_locked(self):
+		doc = frappe._dict(name="CURRENT", custom_retail_packing_detail=[])
 		with patch.object(frappe.db, "sql", return_value=[]) as query:
 			scale.validate_unique_item_barcodes(doc, "1234567")
 			self.assertEqual(query.call_count, 4)
@@ -121,6 +136,21 @@ class TestScaleBarcodeGeneration(unittest.TestCase):
 				self.assertIn("for update", call.args[0])
 			for call in query.call_args_list[1:]:
 				self.assertEqual(call.args[1], ("1234567", "CURRENT"))
+
+	def test_master_and_packing_cannot_share_barcode(self):
+		for value in ("1234567", " 1234567 "):
+			with self.subTest(value=value), patch.object(frappe.db, "sql", return_value=[]):
+				doc = frappe._dict(name="CURRENT", custom_retail_packing_detail=[
+					frappe._dict(barcode=value)])
+				with self.assertRaises(frappe.ValidationError):
+					scale.validate_unique_item_barcodes(doc, "1234567")
+
+	def test_packing_rows_cannot_share_barcode_even_with_same_uom(self):
+		doc = frappe._dict(name="CURRENT", custom_retail_packing_detail=[
+			frappe._dict(barcode="packing", uom="Box-10"),
+			frappe._dict(barcode=" packing ", uom="Box-10", disabled=1)])
+		with patch.object(frappe.db, "sql", return_value=[]), self.assertRaises(frappe.ValidationError):
+			scale.validate_unique_item_barcodes(doc, "master")
 
 
 class TestPackingBarcodeGeneration(unittest.TestCase):

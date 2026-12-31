@@ -11,7 +11,7 @@ test('only numbered A4 paper printing uses the numbered PDF; native routes remai
     vm.runInNewContext(source,context);const wrapper=PrintView.prototype.render_page;
     vm.runInNewContext(source,context);assert.equal(PrintView.prototype.render_page,wrapper);
     const view=new PrintView();
-    for (const name of ['Sales Invoice - A4','Delivery Note - A4']) {
+    for (const name of ['Sales Invoice - A4','Delivery Note - A4','Purchase Order - A4','Purchase Invoice - A4','Purchase Receipt - A4','Purchase Return - Purchase Invoice - A4','Purchase Return - Purchase Receipt - A4']) {
         view.format={name,pdf_generator:'retail-numbered'};
         assert.equal(view.render_page('/printview?',true),'native');
         assert.equal(calls.pop().method,'/api/method/frappe.utils.print_format.download_pdf?');

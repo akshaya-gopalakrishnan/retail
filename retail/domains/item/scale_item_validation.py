@@ -24,15 +24,14 @@ def is_scale_item(doc) -> bool:
 def ensure_item_barcode(doc, method=None):
 	"""Honor automation switches while validating manual and generated values."""
 	automatic = barcode_generation_enabled()
-	preview = (doc.get("__retail_scale_barcode_preview") if is_scale_item(doc)
-		else doc.get("__retail_normal_barcode_preview"))
-	requested = bool(preview and preview == doc.get("custom_barcode"))
 	barcode = (doc.get("custom_barcode") or "").strip()
-	if is_scale_item(doc) and doc.get("__retail_scale_barcode_preview") == barcode:
+	# A fast type toggle may send the previous mode's generated preview.
+	# Reallocate previews in the current mode; manual values remain authoritative.
+	requested = bool(barcode and barcode in (
+		doc.get("__retail_scale_barcode_preview"), doc.get("__retail_normal_barcode_preview")))
+	if requested:
 		barcode = ""
 		doc.__retail_scale_barcode_preview = None
-	if not is_scale_item(doc) and doc.get("__retail_normal_barcode_preview") == barcode:
-		barcode = ""
 		doc.__retail_normal_barcode_preview = None
 	previous = doc.get_doc_before_save()
 	if automatic and previous and is_scale_item(previous) != is_scale_item(doc):
@@ -57,7 +56,7 @@ def ensure_item_barcode(doc, method=None):
 
 
 def validate_unique_item_barcodes(doc, barcode):
-	"""One barcode belongs to one Item, including its packing aliases."""
+	"""Each master or packing identity must have its own barcode."""
 	# Use the allocation lock for manual entries too. Current reads below see
 	# the preceding save even when this transaction already has a snapshot.
 	frappe.db.sql("select name from `tabDocType` where name = 'Item' for update")
@@ -65,6 +64,9 @@ def validate_unique_item_barcodes(doc, barcode):
 	for row in doc.get("custom_retail_packing_detail") or []:
 		value = (row.get("barcode") or "").strip()
 		if value and value != row.get("__retail_packing_barcode_preview"):
+			if value in barcodes:
+				frappe.throw(_("Barcode {0} is repeated in this item. Use a unique barcode for the master and each packing row.").format(value))
+			row.barcode = value
 			barcodes.add(value)
 	for value in sorted(barcodes):
 		for table, field, owner in (

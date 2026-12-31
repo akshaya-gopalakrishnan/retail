@@ -1,0 +1,50 @@
+name: Demo candidate image
+
+on:
+  push:
+    branches: [release/demo-20261231]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: demo-image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/release/demo-20261231'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: apps/retail
+      - name: Check out pinned HRMS source
+        run: |
+          git clone --filter=blob:none --no-checkout https://github.com/frappe/hrms.git apps/hrms
+          git -C apps/hrms checkout --detach e64a87695cf357a64b77867f9bbc47e0282c8b5d
+      - name: Build exact committed candidate
+        run: |
+          bash apps/retail/deployment/docker/build_demo_candidate.sh \
+            "$GITHUB_WORKSPACE/apps/retail" "$GITHUB_WORKSPACE/apps/hrms" "$GITHUB_SHA"
+      - name: Validate fresh installation and repeated migration
+        run: |
+          bash apps/retail/deployment/docker/validate_fresh_install.sh "retail-erpnext:demo-${GITHUB_SHA:0:12}"
+      - name: Publish the validated demo image
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          registry_image="ghcr.io/${GITHUB_REPOSITORY,,}:demo-${GITHUB_SHA:0:12}"
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker tag "retail-erpnext:demo-${GITHUB_SHA:0:12}" "$registry_image"
+          docker push "$registry_image"
+          printf 'Image: `%s`\n\n' "$registry_image" >> "$GITHUB_STEP_SUMMARY"
+          docker image inspect "$registry_image" --format '{{join .RepoDigests "\n"}}' >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain build and validation metadata
+        if: always()
+        run: |
+          docker images --digests
+          docker ps -a --format '{{.Names}} {{.Image}} {{.Status}}'

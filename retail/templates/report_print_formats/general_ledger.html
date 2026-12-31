@@ -1,0 +1,45 @@
+{%
+ const settings = typeof print_settings === "undefined" ? {} : print_settings;
+ const portrait = settings.orientation !== "Landscape";
+ const applied_filters = report.get_filter_values();
+ const company = report.retail_print_company || {};
+ const escape = value => frappe.utils.escape_html(String(value == null ? "" : value));
+ const date = value => value ? frappe.datetime.str_to_user(value) : "";
+ const money = value => value == null ? "" : format_number(value, null, (report.columns.find(c => c.fieldname === "debit")?.precision ?? 2));
+ const rows = data.filter(row => row.posting_date || row.account || row.is_total_row);
+ let serial = 0;
+%}
+<style>
+ @page { size: A4 {%= portrait ? "portrait" : "landscape" %}; margin: 10mm 12mm 17mm; }
+ .print-format { margin-top: {%= settings.repeat_header_footer && settings.letter_head ? "32mm" : "10mm" %}; }
+</style>
+<section class="retail-payable-report">
+ <table class="retail-payable-title"><tr><td class="retail-payable-rule"><div></div></td><td class="retail-payable-heading"><h1>{%= __("General Ledger") %}</h1></td><td class="retail-payable-rule"><div></div></td></tr></table>
+ <div class="retail-payable-meta">
+  <div><strong>{%= escape(company.company_name || applied_filters.company) %}</strong></div>
+  <div><strong>{%= __("Account / Party") %}:</strong> {%= escape(applied_filters.party_name || (applied_filters.party || []).join(", ") || (applied_filters.account || []).join(", ") || __("All")) %}</div>
+  {% if (applied_filters.tax_id) { %}<div>TRN: {%= escape(applied_filters.tax_id) %}</div>{% } %}
+  <div><strong>{%= __("Period") %}:</strong> {%= escape(date(applied_filters.from_date)) %} — {%= escape(date(applied_filters.to_date)) %} · <strong>{%= __("Currency") %}:</strong> {%= escape(applied_filters.presentation_currency || company.default_currency) %}</div>
+  {% if (settings.include_filters) { %}
+  {% for (const [field, value] of Object.entries(applied_filters).filter(([field, value]) => !["company", "account", "party", "party_name", "tax_id", "from_date", "to_date", "presentation_currency"].includes(field) && value && (!Array.isArray(value) || value.length))) { %}
+  <span><strong>{%= escape(report.get_filter(field)?.df.label || field) %}:</strong> {%= escape(Array.isArray(value) ? value.join(", ") : value) %}</span>
+  {% } %}{% } %}
+ </div>
+ <table class="retail-payable-table">
+  <colgroup><col style="width:4%"><col style="width:11%"><col style="width:17%"><col style="width:29%"><col style="width:12%"><col style="width:12%"><col style="width:15%"></colgroup>
+  <thead><tr><th>No.</th><th>{%= __("Date") %}</th><th>{%= __("Ref. No.") %}</th><th>{%= __("Narration") %}</th><th class="number">{%= __("Debit") %}</th><th class="number">{%= __("Credit") %}</th><th class="number">{%= __("Balance") %}</th></tr></thead>
+  {% for (const row of rows) { const entry = !!row.posting_date; %}
+  <tbody class="{%= entry ? 'retail-payable-entry' : 'retail-payable-subtotal' %}"><tr>
+   <td>{%= entry ? ++serial : "" %}</td><td>{%= escape(date(row.posting_date)) %}</td>
+   <td class="text">{%= escape(row.voucher_no) %}{% if (row.voucher_type) { %}<div class="reference-type">{%= escape(__(row.voucher_type)) %}</div>{% } %}</td>
+   <td class="text">{% if (!entry) { %}<strong>{%= escape(row.account || __("Total")) %}</strong>{% } else { %}
+    <strong>{%= escape(row.account) %}</strong>{% if (row.party) { %}<div>{%= escape(row.party_name || row.party) %}</div>{% } %}
+    <div>{%= escape(row.remarks) %}</div>{% if (row.bill_no) { %}<div>{%= __("Supplier Invoice") %}: {%= escape(row.bill_no) %}</div>{% } %}
+   {% } %}</td>
+   <td class="number">{%= money(row.debit) %}</td><td class="number">{%= money(row.credit) %}</td>
+   <td class="number">{%= row.balance == null ? "" : money(Math.abs(row.balance)) + (row.balance > 0 ? " Dr" : row.balance < 0 ? " Cr" : "") %}</td>
+  </tr></tbody>
+  {% } %}
+ </table>
+ <div class="retail-payable-footer">{%= __("Printed by") %}: {%= escape(frappe.session.user_fullname || frappe.session.user) %} · {%= escape(frappe.datetime.now_datetime()) %}</div>
+</section>

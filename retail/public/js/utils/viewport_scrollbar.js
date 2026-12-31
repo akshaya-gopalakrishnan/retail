@@ -3,8 +3,10 @@
 	const selector = '.form-grid-container, .report-wrapper .dt-scrollable, .report-wrapper .table-responsive, .report-content .dt-scrollable, .report-content .table-responsive';
 	const entries = new Map();
 	let queued = false;
+	let discover = true;
 	const assign = (style, key, value) => { if (style[key] !== value) style[key] = value; };
-	function schedule() {
+	function schedule(findSources = false) {
+		if (findSources === true) discover = true;
 		if (queued) return;
 		queued = true;
 		requestAnimationFrame(update);
@@ -30,9 +32,14 @@
 	}
 	function update() {
 		queued = false;
-		document.querySelectorAll(selector).forEach(source => {
-			if (!entries.has(source)) attach(source);
-		});
+		// Scrolling changes geometry, not the set of tables. A full-document
+		// discovery pass on every frame also scanned cached, hidden forms.
+		if (discover) {
+			discover = false;
+			document.querySelectorAll(selector).forEach(source => {
+				if (!entries.has(source)) attach(source);
+			});
+		}
 		for (const [source, entry] of entries) {
 			const {bar, spacer} = entry;
 			if (!source.isConnected) {
@@ -40,6 +47,12 @@
 				source.removeEventListener('scroll', entry.fromSource);
 				bar.remove();
 				entries.delete(source);
+				continue;
+			}
+			// Cached Desk pages remain connected. Ignore their hidden grids before
+			// measuring every ancestor or searching their row subtrees.
+			if (!source.getClientRects().length || source.scrollWidth <= source.clientWidth + 2) {
+				bar.hidden = true;
 				continue;
 			}
 			const rect = source.getBoundingClientRect();
@@ -59,8 +72,7 @@
 					right = Math.min(right, bounds.right);
 				}
 			}
-			const visible = source.getClientRects().length && source.scrollWidth > source.clientWidth + 2 &&
-				bottom - top > 48 && right - left > 80 &&
+			const visible = bottom - top > 48 && right - left > 80 &&
 				!source.querySelector('.grid-row-open') && /auto|scroll/.test(getComputedStyle(source).overflowX);
 			bar.hidden = !visible;
 			if (!visible) continue;
@@ -77,7 +89,15 @@
 	function boot() {
 		if (!document.body) return document.addEventListener('DOMContentLoaded', boot, {once: true});
 		new MutationObserver(records => {
-			if (records.some(record => !record.target.closest?.('.retail-viewport-scrollbar'))) schedule();
+			const relevant = records.filter(record => !record.target.closest?.('.retail-viewport-scrollbar'));
+			if (!relevant.length) return;
+			const mounted = relevant.some(record => record.type === 'childList'
+				? Array.from(record.addedNodes).some(node => node.nodeType === 1 &&
+					(node.matches(selector) || node.querySelector(selector)))
+				: record.attributeName === 'class' &&
+					((record.target.matches(selector) && !entries.has(record.target)) ||
+					 (record.target.matches('.report-wrapper, .report-content') && record.target.querySelector(selector))));
+			schedule(mounted);
 		}).observe(document.body, {childList: true, subtree: true, attributes: true,
 			attributeFilter: ['class', 'style', 'hidden']});
 		window.addEventListener('scroll', schedule, {capture: true, passive: true});

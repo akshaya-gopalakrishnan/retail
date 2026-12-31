@@ -20,6 +20,9 @@ class RetailReport(Report):
             from retail.core_compat.general_ledger import label_purchase_returns
 
             label_purchase_returns(output)
+        from retail.payable_party_columns import add_supplier_columns
+
+        add_supplier_columns(self.name, output)
         enrich_result(output)
         return (output['columns'], output['result'], *result[2:])
 
@@ -89,4 +92,8 @@ def get_script(report_name):
         result["script"] = Path(__file__).with_name(filename).read_text() + "\n//# sourceURL=retail_" + filename
         print_script = frappe.scrub(report_name) + "_print.js"
         result["script"] += "\n" + Path(__file__).with_name(print_script).read_text()
+    if report_name == "General Ledger":
+        result["script"] += "\n" + Path(__file__).with_name("general_ledger_print.js").read_text()
+    if report_name == "Accounts Payable Summary":
+        result["script"] += "\n" + Path(__file__).with_name("accounts_payable_summary_print.js").read_text()
     return result

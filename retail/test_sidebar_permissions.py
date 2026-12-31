@@ -8,6 +8,8 @@ from retail.sidebar_registry import registry, entries
 
 class TestSidebarPermissions(unittest.TestCase):
     def setUp(self):
+        # Retain regression coverage for the retired policy in isolation.
+        self.patch(access, "access_selection", side_effect=access.selection)
         self.patch(frappe.local, "session", new=frappe._dict(user="sidebar-a@example.test"), create=True)
         self.patch(frappe.local, "flags", new=frappe._dict(), create=True)
         self.patch(frappe.local, "form_dict", new=frappe._dict(), create=True)

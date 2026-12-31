@@ -15,6 +15,10 @@ def _money_equal(left, right):
     return flt(left, 2) == flt(right, 2)
 
 
+def _payable(row):
+    return row["net_amount"] + row["vat_amount"] + flt(row.get("item_roundoff"))
+
+
 def split(payload):
     """Validate monetary facts before any document is posted."""
     from retail.pos_offline_promotions import rows as promotion_rows
@@ -61,10 +65,15 @@ def split(payload):
         frappe.throw("Exchange receipts with invoice discounts must supply final net_amount for every item.")
     rows = sales + [row for group in returns.values() for row in group]
     total = flt(sum(row["net_amount"] + row["vat_amount"] for row in rows), 2)
+    from retail.pos_rounding import has_item_rounding, totals
+    if has_item_rounding(payload):
+        _, total, _ = totals(payload, total)
     vat = flt(sum(row["vat_amount"] for row in rows), 2)
     for field, expected in (("grand_total", total),
                             ("net_total", sum(row["net_amount"] for row in rows)),
                             ("vat_amount", vat)):
+        if field == "grand_total" and has_item_rounding(payload):
+            continue
         if payload.get(field) is not None and not _money_equal(payload[field], expected):
             frappe.throw(f"Exchange {field} does not match the signed item totals.")
     if payload.get("rounded_total") is not None and not _money_equal(payload["rounded_total"], total):
@@ -113,8 +122,8 @@ def post_exchange(payload):
             if not matches:
                 frappe.throw("Returned item/UOM is not present on the original sale.")
         originals[original_ref] = original.name
-    return_total = sum(abs(row["net_amount"] + row["vat_amount"]) for rows in returns.values() for row in rows)
-    sale_total = sum(row["net_amount"] + row["vat_amount"] for row in sales)
+    return_total = sum(abs(_payable(row)) for rows in returns.values() for row in rows)
+    sale_total = sum(_payable(row) for row in sales)
     # Positive bill: actual tender + gross return offset on sale, refund offset
     # on return. Negative bill: gross sale offset on both sides + actual refund.
     offset = min(sale_total, return_total)
@@ -134,7 +143,7 @@ def post_exchange(payload):
             part.applied_promotions = exchange_applications(payload, rows)
         part.update(items=rows, external_pos_reference=child_ref, payments=tender or [],
                     discount_amount=0, vat_amount=sum(r["vat_amount"] for r in rows),
-                    grand_total=sum(r["net_amount"] + r["vat_amount"] for r in rows))
+                    grand_total=sum(_payable(r) for r in rows))
         for field in ("rounded_total", "rounding_adjustment", "taxes", "original_pos_invoice",
                       "original_external_pos_reference", "exchange_mode_of_payment"):
             part.pop(field, None)
@@ -164,7 +173,7 @@ def post_exchange(payload):
     # Allocate signed gross refund tenders across return invoices deterministically.
     remaining = copy.deepcopy(refund_payments)
     for index, (original_ref, rows) in enumerate(returns.items()):
-        needed = sum(abs(r["net_amount"] + r["vat_amount"]) for r in rows)
+        needed = sum(abs(_payable(r)) for r in rows)
         allocated = []
         for payment in remaining:
             amount = min(needed, abs(flt(payment["amount"])))

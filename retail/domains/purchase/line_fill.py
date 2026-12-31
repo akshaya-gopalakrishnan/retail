@@ -83,9 +83,14 @@ def fill_line(doc, item_code=None, barcode=None, uom=None, search_value=None, ch
 		details["schedule_date"] = document.get("schedule_date")
 	details["item_code"] = item_code
 	details["uom"] = details.get("uom") or uom
+	actual_uom = details["uom"]
+	# Named Item selections (including Quick Entry saves) have no scanned
+	# barcode. Resolve it before returning the preview, rather than waiting
+	# for the transaction grid's later barcode refresh.
+	barcode = barcode or details.get("barcode") or _default_barcode(item, actual_uom)
 	if barcode:
 		details["barcode"] = barcode
-	actual_uom = details.get("uom") or uom
+		details["custom_item_barcode"] = barcode
 	selling_rate = get_standard_selling_rate(item_code, uom=actual_uom) if parent != "Purchase Order" else 0
 	selling_vat_rate = get_item_selling_vat_rate(item_code) if parent != "Purchase Order" else 0
 	purchase_vat_rate = get_transaction_item_vat_rate(
@@ -110,6 +115,18 @@ def fill_line(doc, item_code=None, barcode=None, uom=None, search_value=None, ch
 		"purchase_vat_rate": purchase_vat_rate,
 		"vat_tax": _vat_tax(document),
 	}
+
+
+def _default_barcode(item, uom):
+	if uom == item.stock_uom:
+		return item.get("custom_barcode") or ""
+	from retail.transaction_barcodes import resolve
+
+	packings = frappe.get_all("Retail Packing Detail", filters={
+		"parent": item.name, "parenttype": "Item", "uom": uom,
+	}, fields=["name", "parent", "uom", "barcode"])
+	return resolve([{"name": "preview", "item_code": item.name, "uom": uom}],
+		{item.name: item}, packings).get("preview", "")
 
 
 def _check_parent_permission(document):

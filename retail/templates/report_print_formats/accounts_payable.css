@@ -70,3 +70,52 @@
 .print-format .retail-payable-total > tr:first-child > td { border-top: 1.5px solid #2d6dc4; }
 .print-format .retail-payable-table > tbody > tr:first-child > td { padding-top: 1.5mm !important; }
 .retail-payable-report[data-orientation="Portrait"] .ageing-grid td span { display: block; }
+
+/* Match Retail purchase/sales typography and table treatment. */
+.print-format { font-size: 10px; }
+.retail-payable-heading h1 { color: #222; font-size: 26px; }
+.print-format .retail-payable-table th { background: #333 !important; border-color: #333; font-size: 9.5px; }
+.print-format .retail-payable-table td { font-size: 10px; padding: 2mm 1.5mm !important; border-bottom: 1px solid #ccc; }
+.retail-payable-meta, .retail-payable-notes { font-size: 10px; }
+.print-format .retail-payable-total > tr:first-child > td { border-top: 1.5px solid #333; }
+.print-format .retail-payable-subtotal > tr > td, .print-format .retail-payable-total > tr > td { background: #f2f2f2 !important; }
+.retail-payable-group td { padding-top: 3mm !important; }
+
+@page { @bottom-center { content: "Page " counter(page) " of " counter(pages); font-family: Arial, sans-serif; font-size: 9px; } }
+
+/* Keep each heading and its data on the same alignment axis. */
+.print-format .retail-payable-table > thead > tr > th,
+.print-format .retail-payable-table > tbody > tr > td {
+  vertical-align: top !important;
+  padding-left: 1.5mm !important;
+  padding-right: 1.5mm !important;
+}
+.print-format .retail-payable-table .text { text-align: left !important; }
+.print-format .retail-payable-table .number { text-align: right !important; }
+.print-format .retail-payable-table .date,
+.print-format .retail-payable-table .serial { text-align: center !important; white-space: nowrap; }
+.print-format .retail-payable-table > thead > tr > th { vertical-align: middle !important; }
+.print-format .retail-payable-table .ageing-grid td { text-align: left !important; vertical-align: top !important; }
+.print-format .retail-payable-table .ageing-grid td span,
+.print-format .retail-payable-table .ageing-grid td strong { display: block; text-align: left; }
+
+/* Compact statement: one transaction per row, one ageing summary at the end. */
+.print-format .retail-payable-table > tbody.retail-payable-entry > tr > td {
+  padding-top: 2.2mm !important; padding-bottom: 2.2mm !important;
+  font-size: 11px;
+}
+.print-format .retail-payable-table > thead > tr > th { font-size: 10.5px; padding-top: 2.5mm !important; padding-bottom: 2.5mm !important; }
+.print-format .retail-payable-table > tbody.retail-payable-entry:nth-of-type(even) > tr > td { background: #f7f7f7; }
+.retail-payable-context { margin: 2mm 0 3mm; font-size: 11px; }
+.retail-payable-context > span { float: right; }
+.retail-payable-group { break-after: avoid; page-break-after: avoid; }
+.print-format .retail-payable-group td { font-size: 12px; padding-top: 3mm !important; padding-bottom: 2mm !important; }
+.retail-payable-ageing-summary { margin-top: 5mm; break-inside: avoid; page-break-inside: avoid; }
+.retail-payable-ageing-summary h3 { margin: 0 0 2mm; font-size: 12px; font-weight: bold; }
+.print-format .ageing-summary-table th { background: #eee !important; color: #333 !important; border: 0; }
+.print-format .ageing-summary-table td { font-size: 11px; }
+
+.retail-payable-party-header { margin: 2mm 0 4mm; font-size: 12px; line-height: 1.6; }
+.retail-payable-party-header .party-label { display: inline-block; min-width: 12mm; font-weight: bold; }
+.retail-payable-party-header .party-address { font-size: 10px; color: #555; }
+.retail-payable-group .group-trn { float: right; font-size: 11px; font-weight: normal; }

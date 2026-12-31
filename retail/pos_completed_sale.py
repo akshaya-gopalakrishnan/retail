@@ -220,7 +220,19 @@ def restore(doc, method=None):
 		additional_discount = max(flt(payload.get("discount_amount")) - item_discount, 0)
 		reported_total = sum((flt(row.get("rate")) - flt(row.get("discount_amount")))
 			* abs(flt(row.get("qty"))) for row in rows) - additional_discount + flt(payload.get("delivery_charge"))
-	doc.grand_total = _signed(doc, reported_total) if reported_total is not None else doc.net_total + doc.total_taxes_and_charges
+	from retail.pos_rounding import has_item_rounding, totals as rounding_totals
+	item_rounding = has_item_rounding(payload)
+	if item_rounding:
+		rounding_payload = dict(payload)
+		# Dedicated return API also accepts positive refund magnitudes. Only
+		# totals are normalized; the supplied adjustment keeps its own sign.
+		for field in ("grand_total", "rounded_total"):
+			if rounding_payload.get(field) is not None:
+				rounding_payload[field] = _signed(doc, rounding_payload[field])
+		doc.grand_total, payable, adjustment = rounding_totals(
+			rounding_payload, doc.net_total + doc.total_taxes_and_charges)
+	else:
+		doc.grand_total = _signed(doc, reported_total) if reported_total is not None else doc.net_total + doc.total_taxes_and_charges
 	# Explicit final total is authoritative. Allocate any difference to the final
 	# line only when POS did not send final per-line net amounts (legacy clients).
 	difference = flt(doc.grand_total - doc.total_taxes_and_charges - doc.net_total, 9)
@@ -240,11 +252,11 @@ def restore(doc, method=None):
 		doc.net_total += difference
 	for field in ("total", "net_total", "grand_total", "total_taxes_and_charges", "discount_amount"):
 		doc.set("base_" + field, flt(doc.get(field) * factor, doc.precision("base_" + field)))
-	doc.rounded_total = _signed(doc, payload.get("rounded_total"))
-	doc.rounding_adjustment = _signed(doc, payload.get("rounding_adjustment"))
+	doc.rounded_total = payable if item_rounding else _signed(doc, payload.get("rounded_total"))
+	doc.rounding_adjustment = adjustment if item_rounding else _signed(doc, payload.get("rounding_adjustment"))
 	doc.base_rounded_total = flt(doc.rounded_total * factor, doc.precision("base_rounded_total"))
 	doc.base_rounding_adjustment = flt(doc.rounding_adjustment * factor, doc.precision("base_rounding_adjustment"))
-	doc.disable_rounded_total = 0 if payload.get("rounded_total") is not None else 1
+	doc.disable_rounded_total = 0 if item_rounding or payload.get("rounded_total") is not None else 1
 	for tax in doc.taxes:
 		tax.tax_amount_after_discount_amount = tax.tax_amount
 		tax.base_tax_amount = tax.base_tax_amount_after_discount_amount = flt(tax.tax_amount * factor, tax.precision("base_tax_amount"))

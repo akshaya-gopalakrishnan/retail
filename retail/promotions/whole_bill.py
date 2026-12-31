@@ -91,7 +91,9 @@ def install():
 			rules.extend(core._get_pricing_rules(scope, args, values))
 		schemes = whole_bill_schemes(rules)
 		if not rules:
-			return original(args, doc)
+			# All three native scopes have already been read for this row.
+			# Preserve the native None/[] distinction without fetching them again.
+			return [] if frappe.db.exists("Pricing Rule", {"disable": 0, args.transaction_type: 1}) else None
 		rules = core.filter_pricing_rule_based_on_condition(rules, doc)
 		return choose_rules(core, args, doc, rules, schemes)
 

@@ -158,6 +158,22 @@ def paginate_items(html, css):
     return html, (css or '') + '\n' + PAGINATION_CSS
 
 
+def natural_pagination(html, css):
+    """Let physical page space determine item breaks, reserving page-number space."""
+    html = re.sub(r'{% if loop.index % 22 == 0 and not loop.last %}.*?{% endif %}\s*(?={% endfor %})', '', html, flags=re.S)
+    marker = 'retail-natural-item-pages-v2'
+    if marker not in css:
+        css += """
+/* retail-natural-item-pages-v2 */
+@media print { .print-format { margin: 0 !important; } }
+@page { size: A4; margin: 10mm 12mm 17mm 12mm; }
+.print-format { margin-top: 10mm; margin-right: 12mm; margin-bottom: 17mm; margin-left: 12mm; }
+.print-format .item-table thead { display: table-header-group; }
+.print-format .item-table tr { page-break-inside: avoid; break-inside: avoid; }
+"""
+    return html, css
+
+
 def invoice_last_page_summary(html, css):
     """Keep invoice totals and terms in document flow, outside PDF page footers."""
     html = html.replace('id="footer-html" class="retail-invoice-footer"',
@@ -237,7 +253,7 @@ def install():
             continue
         doc = frappe.get_doc('Print Format', name)
         try:
-            html, css = paginate_items(doc.html or '', doc.css or '')
+            html, css = (natural_pagination if doctype == 'Sales Invoice' else paginate_items)(doc.html or '', doc.css or '')
         except ValueError:
             frappe.logger('retail').warning('Kept customized print format %s: item layout is not recognized', name)
             continue

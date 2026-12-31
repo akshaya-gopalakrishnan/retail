@@ -152,6 +152,7 @@ doctype_js = {
 		"public/js/forms/purchase_receipt_quick_entry.js",
 	],
 	"Purchase Invoice": [
+		"public/js/forms/purchase_invoice_stock_defaults.js",
 		"public/js/forms/purchase_packing_search.js",
 		"public/js/forms/foc_qty.js",
 		"public/js/forms/purchase_selling_price.js",
@@ -1441,3 +1442,23 @@ after_migrate.append("retail.expense_numbering.install")
 # Expenses list defaults and readable head labels on existing records.
 after_sync.append("retail.expense_list.install")
 after_migrate.append("retail.expense_list.install")
+
+# Retain deleted sales items for disabled-item master synchronization.
+doc_events["Item"]["after_delete"] = "retail.pos_deleted_items.item_deleted"
+
+# Retain deleted customers for disabled-customer master synchronization.
+doc_events["Customer"]["after_delete"] = "retail.pos_deleted_customers.customer_deleted"
+
+# Editable purchase return layouts, with default A4 server/PDF fallback.
+after_migrate.append("retail.purchase_return_print.install")
+after_sync.append("retail.purchase_return_print.install")
+
+# Read-only return quantities on original purchase documents.
+for _return_column_dt in ("Purchase Order", "Purchase Invoice"):
+	doc_events[_return_column_dt].setdefault("onload", []).append("retail.purchase_return_columns.onload")
+after_sync.append("retail.purchase_return_columns.install")
+after_migrate.append("retail.purchase_return_columns.install")
+
+# Shared invoice appearance for purchase A4 and return copies.
+after_migrate.append("retail.purchase_print_appearance.install")
+after_sync.append("retail.purchase_print_appearance.install")

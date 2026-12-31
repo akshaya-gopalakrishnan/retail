@@ -12,9 +12,11 @@ POS_PRINT_REPORTS = (*POS_REPORTS, "POS Invoice Profit", "POS Settlement Audit",
 
 
 REPORT_FORMATS = {
+	"General Ledger": "General Ledger - A4",
 	"Daily Sales Summary": "Daily Sales Summary - A4",
 	"Accounts Receivable": "Accounts Receivable - A4",
 	"Accounts Payable": "Accounts Payable - A4",
+	"Accounts Payable Summary": "Accounts Payable Summary - A4",
 	**{name: f"{name} - A4" for name in POS_PRINT_REPORTS},
 }
 

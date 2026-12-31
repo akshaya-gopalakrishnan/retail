@@ -22,6 +22,10 @@
 			// Hide feedback on navigation without unlocking a real pending save.
 			frm._promo_save_state?.hideFeedback();
 		},
+		after_save(frm) {
+			frm._promo_entry_editing = false;
+			updateEntryVisibility(frm);
+		},
 		before_save(frm) {
 			// Native mandatory validation can return without settling save().
 			// Use its validation failure path so our save indicator is cleaned up.
@@ -228,7 +232,7 @@
 		}
 		grid?.update_docfield_property("discount_amount", "read_only", scope !== "ITEM" ? 1 : 0);
 		prepareScopeLayout(frm, scope);
-		if (frm._promo_entry) frm._promo_entry.wrapper.toggle(scope === "ITEM");
+		updateEntryVisibility(frm);
 		if (clear || !sameLayout) grid?.reset_grid();
 		if (grid) {
 			grid._promo_scope_layout = layoutKey;
@@ -626,6 +630,21 @@
 		return entry.pending;
 	}
 
+	function updateEntryVisibility(frm) {
+		const itemScope = !frm.doc.promotion_scope || frm.doc.promotion_scope === "ITEM";
+		const editable = Number(frm.doc.docstatus || 0) === 0 && Boolean(frm.perm?.[0]?.write);
+		const visible = itemScope && editable && (frm.is_new() || frm._promo_entry_editing === true);
+		frm._promo_entry?.wrapper.toggle(Boolean(visible));
+		frm.remove_custom_button(__("Edit Items"));
+		if (itemScope && editable && !visible) {
+			frm.add_custom_button(__("Edit Items"), () => {
+				frm._promo_entry_editing = true;
+				prepareItemEntry(frm);
+				frm._promo_entry.controls.item?.set_focus();
+			});
+		}
+	}
+
 	function prepareItemEntry(frm) {
 		if (!frm._promo_entry) {
 			const wrapper = $('<div class="promo-item-entry"></div>').insertBefore(frm.fields_dict.products.$wrapper);
@@ -746,7 +765,7 @@
 		if (frappe._promo_entry_shortcut) window.removeEventListener("keydown", frappe._promo_entry_shortcut, true);
 		frappe._promo_entry_shortcut = frm._promo_entry.shortcut;
 		window.addEventListener("keydown", frm._promo_entry.shortcut, true);
-		frm._promo_entry.wrapper.toggle(!frm.doc.promotion_scope || frm.doc.promotion_scope === "ITEM");
+		updateEntryVisibility(frm);
 	}
 
 	function renderEntry(entry) {

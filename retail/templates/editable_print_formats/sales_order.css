@@ -99,3 +99,86 @@
 .print-format .retail-document-number { text-align: right; font-size: 10px; margin: 4px 0 12px; }
 .print-format .title-row { margin: 12px 0; }
 .print-format .invoice-title { color: #2d6dc4; font-size: 18px; font-weight: normal; text-transform: uppercase; }
+/* retail-matching-a4-design-v1 */
+/* retail-item-table-refined-a4-v1 */
+.print-format { font-family: Arial, Helvetica, sans-serif; font-size: 10pt; }
+.print-format .item-table { border: none !important; border-collapse: collapse; font-family: Arial, Helvetica, sans-serif; }
+.print-format .item-table th,
+.print-format .item-table td { border: none !important; border-bottom: 0.5pt solid #d9dde2 !important; padding: 4px 3px !important; font-size: 10.5pt; line-height: 1.25; vertical-align: top; }
+.print-format .item-table thead th,
+.print-format .item-table thead th * { background: #ededed !important; color: #333 !important; font-weight: 600; }
+.print-format .item-table tbody tr:nth-child(odd) > td,
+.print-format .item-table tbody tr:nth-child(even) > td { background-color: #fff !important; }
+.print-format .item-table .item-name { font-size: 10.5pt; font-weight: 500; color: #222; line-height: 1.25; }
+.print-format .item-table .retail-item-barcode,
+.print-format .item-table .item-description { display: block; font-size: 9pt; font-weight: 400; color: #777; line-height: 1.2; margin-top: 2px; overflow-wrap: anywhere; }
+.print-format .item-table .qty-uom,
+.print-format .item-table .quantity-uom { font-size: 10pt; }
+.print-format .item-table tbody td.col-qty,
+.print-format .item-table tbody td.col-tax-rate,
+.print-format .item-table tbody td.col-tax,
+.print-format .item-table tbody td.col-rate,
+.print-format .item-table tbody td.col-rate-incl,
+.print-format .item-table tbody td.col-amount-excl,
+.print-format .item-table tbody td.col-amount,
+.print-format .item-table thead th:not(.col-description):not(.col-number) { text-align: right !important; font-variant-numeric: tabular-nums; }
+.print-format .item-table td.col-amount { font-weight: 600; }
+.print-format .grand-total-row td,
+.print-format .grand-total-amount { font-weight: 600; font-size: 11pt; }
+
+/* retail-item-table-exact-headings-v1 */
+.print-format .item-table th,
+.print-format .item-table td { border-bottom: 0.5pt solid #CCCCCC !important; }
+.print-format .item-table thead th,
+.print-format .item-table thead th * { background: #E5E5E5 !important; color: #111111 !important; font-size: 10pt; font-weight: 700; vertical-align: middle !important; line-height: 1.2; }
+.print-format .item-table thead th { white-space: normal; }
+.print-format .item-table .item-name { color: #000000; }
+.print-format .item-table .retail-item-barcode,
+.print-format .item-table .item-description { color: #444444; font-size: 9pt; }
+
+/* retail-item-table-reference-header-v1 */
+.print-format .item-table { border-collapse: separate; border-spacing: 0; }
+.print-format .item-table thead th,
+.print-format .item-table thead th.col-description,
+.print-format .item-table thead th:not(.col-description):not(.col-number) {
+    text-align: center !important;
+    vertical-align: middle !important;
+    background: #E5E5E5 !important;
+    color: #111111 !important;
+    font-size: 10pt;
+    font-weight: 700;
+    line-height: 1.3;
+    padding: 8px 3px !important;
+    height: 40pt;
+}
+.print-format .item-table thead th:first-child { border-top-left-radius: 5px; border-bottom-left-radius: 5px; }
+.print-format .item-table thead th:last-child { border-top-right-radius: 5px; border-bottom-right-radius: 5px; }
+
+/* retail-item-name-heading-left-v1 */
+.print-format .item-table thead th.col-description { text-align: left !important; }
+
+/* retail-item-row-lines-print-v1 */
+.print-format table.item-table > thead > tr > th,
+.print-format table.item-table > tbody > tr > td {
+    border-bottom-width: 1px !important;
+    border-bottom-style: solid !important;
+    border-bottom-color: #CCCCCC !important;
+}
+
+/* retail-invoice-screen-fit-v1 */
+@media screen {
+    .print-format {
+        margin: 0 !important;
+        padding: 0 !important;
+        width: 100%;
+        box-sizing: border-box;
+    }
+    .print-format .invoice-container,
+    .print-format .item-table { width: 100%; }
+}
+
+.print-format .item-table .item-reference { color: #444444; font-size: 9pt; font-weight: 400; line-height: 1.2; }
+.print-format .item-table tbody td.col-tax-amount { text-align: right !important; font-variant-numeric: tabular-nums; }
+
+/* retail-a4-heading-wrap-v1 */
+.print-format .item-table thead th { white-space: normal; word-wrap: break-word; overflow-wrap: anywhere; }

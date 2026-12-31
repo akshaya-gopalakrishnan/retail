@@ -2,7 +2,7 @@
 
 import frappe
 import frappe.defaults
-from frappe.utils import flt, today
+from frappe.utils import cint, flt, today
 
 
 @frappe.whitelist(methods=['POST'])
@@ -24,7 +24,7 @@ def get_prices(barcode):
     if not isinstance(barcode, str) or not barcode.strip() or len(barcode.strip()) > 140:
         frappe.throw('barcode must be a nonempty string of at most 140 characters.')
     barcode = barcode.strip()
-    item, uom, factor, packing = _resolve(barcode)
+    item, uom, factor, packing = _resolve(barcode, allow_inactive=True)
     company = frappe.defaults.get_user_default('Company')
     if not company:
         frappe.throw('Set a default Company for this API user.')
@@ -33,8 +33,17 @@ def get_prices(barcode):
     from retail.domains.transactions.vat import get_transaction_item_vat_rate
 
     result = dict(item_code=item.name, item_name=item.item_name, barcode=barcode,
+                  item_group=item.get('item_group'), brand=item.get('brand'),
+                  disabled=cint(item.get('disabled')),
                   uom=uom, conversion_factor=factor, currency=currency, company=company,
-                  default_supplier=_default_supplier(item, company))
+                  default_supplier=None if item.get('_barcode_deleted') else _default_supplier(item, company))
+    if item.get('_barcode_deleted'):
+        result.update(disabled=1, current_qty=0, default_supplier=None)
+        for side in ('selling', 'purchase'):
+            result[side] = dict(exclusive_rate=None, inclusive_rate=None,
+                                vat_percent=None, source=None, status='missing_price')
+        return result
+    result['current_qty'] = _current_qty(item.name, company, factor)
     for side, price_list, parent in (
         ('selling', 'Standard Selling', 'Sales Invoice'),
         ('purchase', 'Standard Buying', 'Purchase Invoice'),
@@ -47,6 +56,17 @@ def get_prices(barcode):
             vat_percent=vat, source=source,
             status='available' if rate is not None else 'missing_price')
     return result
+
+
+def _current_qty(item_code, company, factor):
+    warehouses = frappe.get_list('Warehouse', filters={'company': company, 'is_group': 0},
+                                pluck='name', limit_page_length=0)
+    if not warehouses:
+        return 0.0
+    balances = frappe.get_all('Bin', filters={'item_code': item_code,
+                             'warehouse': ['in', warehouses]}, pluck='actual_qty',
+                             limit_page_length=0)
+    return sum(flt(qty) for qty in balances) / factor
 
 
 def _default_supplier(item, company):
@@ -62,7 +82,7 @@ def _default_supplier(item, company):
                 tax_id=supplier.get('tax_id'))
 
 
-def _resolve(barcode):
+def _resolve(barcode, allow_inactive=False):
     matches = set()
     for row in frappe.get_all('Item', filters={'custom_barcode': barcode}, fields=['name', 'stock_uom']):
         matches.add((row.name, row.stock_uom))
@@ -75,13 +95,17 @@ def _resolve(barcode):
             frappe.throw('This packing barcode is disabled.')
         matches.add((row.parent, row.uom))
     if not matches:
+        if allow_inactive:
+            deleted = _deleted_barcode(barcode)
+            if deleted:
+                return deleted
         frappe.throw('Barcode not found.', frappe.DoesNotExistError)
     if len(matches) != 1:
         frappe.throw('Barcode matches multiple items or UOMs. Correct the barcode mapping.')
     item_code, uom = matches.pop()
     item = frappe.get_doc('Item', item_code)
     item.check_permission('read')
-    if item.disabled or item.has_variants:
+    if (item.disabled and not allow_inactive) or item.has_variants:
         frappe.throw('Item is disabled or is a variant template.')
     packings = [p for p in item.get('custom_retail_packing_detail') or []
                 if p.uom == uom and not p.disabled]
@@ -95,6 +119,49 @@ def _resolve(barcode):
         if factor and factor != packing_factor:
             frappe.throw('Packing and Item UOM conversion factors do not match.')
         factor = packing_factor
+    if not uom or factor <= 0:
+        frappe.throw('Barcode has no valid UOM conversion factor.')
+    return item, uom, factor, packing
+
+
+def _deleted_barcode(barcode):
+    """Resolve retained deletion snapshots only when no live barcode matches."""
+    matches = {}
+    seen = set()
+    for row in frappe.get_all('Deleted Document', filters={'deleted_doctype': 'Item'},
+            fields=['deleted_name', 'data'], order_by='creation desc', limit_page_length=0):
+        if row.deleted_name in seen or frappe.db.exists('Item', row.deleted_name):
+            continue
+        seen.add(row.deleted_name)
+        snapshot = frappe.parse_json(row.data)
+        if not isinstance(snapshot, dict):
+            continue
+        uoms = set()
+        if snapshot.get('custom_barcode') == barcode:
+            uoms.add(snapshot.get('stock_uom'))
+        for child in snapshot.get('barcodes') or []:
+            if child.get('barcode') == barcode:
+                uoms.add(child.get('uom') or snapshot.get('stock_uom'))
+        for child in snapshot.get('custom_retail_packing_detail') or []:
+            if child.get('barcode') == barcode:
+                uoms.add(child.get('uom'))
+        for uom in uoms:
+            matches[(row.deleted_name, uom)] = snapshot
+    if not matches:
+        return None
+    if len(matches) != 1:
+        frappe.throw('Barcode matches multiple deleted items or UOMs. Correct the barcode mapping.')
+    (name, uom), snapshot = next(iter(matches.items()))
+    item = frappe.get_doc(dict(snapshot, doctype='Item', name=name))
+    item.check_permission('read')
+    item.disabled = 1
+    item._barcode_deleted = True
+    factor = 1 if uom == item.stock_uom else next(
+        (flt(row.conversion_factor) for row in item.get('uoms') or [] if row.uom == uom), 0)
+    packing = next((row for row in item.get('custom_retail_packing_detail') or []
+                    if row.uom == uom), None)
+    if packing and uom != item.stock_uom:
+        factor = flt(packing.conversion_factor)
     if not uom or factor <= 0:
         frappe.throw('Barcode has no valid UOM conversion factor.')
     return item, uom, factor, packing
