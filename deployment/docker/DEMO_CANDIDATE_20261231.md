@@ -45,6 +45,12 @@ metadata and private evidence are excluded. Existing source trees are preserved.
   assets. Registry publication was denied after layer upload. Build metadata now
   includes the repository source label. If registry publication fails, the
   workflow retains the validated image archive and checksum for three days.
+- A subsequent build again passed installation, repeated migration and schema
+  checks, but the frontend returned HTTP 502 after restart. The validation web
+  service now uses the deployment manager's 120-second Gunicorn timeout and
+  `/dev/shm` worker directory, waits for a real backend ping before the unchanged
+  login/Desk/asset assertions, and emits service logs on failure. This is test
+  environment readiness handling; it does not alter deployed application code.
 
 These checks are source/local evidence. They do not establish image installation,
 an existing-site upgrade, browser acceptance on demo, or financial acceptance.

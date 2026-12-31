@@ -52,6 +52,7 @@ services["backend"] = {
     "command": ["./env/bin/python", "-m", "retail.deployment_setup", "run", "--",
                 "./env/bin/gunicorn", "--chdir=/home/frappe/frappe-bench/sites",
                 "--bind=0.0.0.0:8000", "--workers=1", "--threads=4", "--worker-class=gthread",
+                "--worker-tmp-dir=/dev/shm", "--timeout=120",
                 "frappe.app:application"],
 }
 services["websocket"] = {
@@ -81,6 +82,8 @@ validation_failed() {
     echo "Validation failed. Production was not changed."
     echo "Retained test project: $validation_project"
     echo "Configuration: $validation_directory/compose.json (contains disposable test passwords)"
+    validation_compose ps -a || true
+    validation_compose logs --no-color --tail=100 backend frontend websocket || true
 }
 trap validation_failed ERR
 
@@ -169,6 +172,7 @@ import os
 import time
 import urllib.parse
 import urllib.request
+import urllib.error
 import frappe
 from frappe.utils import get_assets_json
 
@@ -180,6 +184,25 @@ try:
 finally:
     frappe.destroy()
 opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+# Wait for the actual backend before testing the proxy. This also separates a
+# cold web process from a persistent frontend/upstream failure in CI diagnostics.
+deadline = time.monotonic() + 120
+while True:
+    try:
+        request = urllib.request.Request("http://backend:8000/api/method/ping",
+                                         headers={"Host": "retail-test.localhost"})
+        with opener.open(request, timeout=10) as response:
+            assert response.status == 200
+            assert json.load(response).get("message") == "pong"
+        break
+    except urllib.error.HTTPError as error:
+        if error.code not in (502, 503, 504) or time.monotonic() >= deadline:
+            raise
+    except (urllib.error.URLError, TimeoutError, ConnectionError):
+        if time.monotonic() >= deadline:
+            raise
+    time.sleep(1)
+print("Backend ping is ready after restart.")
 def fetch(path, data=None):
     request = urllib.request.Request("http://frontend:8080" + path, data=data,
                                      headers={"Host": "retail-test.localhost"})
